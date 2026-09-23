@@ -16,7 +16,7 @@ import {
 } from "@/types";
 import mongoose from "mongoose";
 
-const DEFAULT_MODEL = "nvidia/nemotron-3.5-lightning:free";
+const DEFAULT_MODEL = "openrouter/free";
 const OPENROUTER_ENDPOINT = "https://openrouter.ai/api/v1/chat/completions";
 
 interface UserAIContext {
@@ -367,18 +367,22 @@ You MUST respond with a valid JSON object matching this exact schema:
 Return ONLY raw JSON. No markdown backticks wrapping the whole JSON response if possible.`;
 
     const configuredModel = process.env.OPENROUTER_MODEL || DEFAULT_MODEL;
-    // Map obsolete/retired free model slugs to the default free router
+    // Map obsolete/retired free model slugs or stalled models to the default free router
     const normalizedConfigured =
-      configuredModel === "minimax/minimax-m3:free" ? DEFAULT_MODEL : configuredModel;
+      configuredModel === "minimax/minimax-m3:free" ||
+      configuredModel === "nvidia/nemotron-3.5-lightning:free"
+        ? DEFAULT_MODEL
+        : configuredModel;
 
     const candidateModels = Array.from(
       new Set([
         normalizedConfigured,
         DEFAULT_MODEL,
         "openrouter/free",
-        "nvidia/nemotron-3.5-lightning:free",
-        "liquid/lfm-2.5-2.6b:free",
-        "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free",
+        "google/gemma-4-26b-a4b-it:free",
+        "qwen/qwen3.8-27b:free",
+        "nex-agi/nex-n2.5-mini:free",
+        "z-ai/glm-5.2:free",
       ])
     );
 
@@ -406,7 +410,7 @@ Return ONLY raw JSON. No markdown backticks wrapping the whole JSON response if 
       // 4. Execute server-side fetch with timeout
       try {
         const controller = new AbortController();
-        const timeoutId = setTimeout(() => controller.abort(), 35000);
+        const timeoutId = setTimeout(() => controller.abort(), 15000);
 
         const response = await fetch(OPENROUTER_ENDPOINT, {
           method: "POST",

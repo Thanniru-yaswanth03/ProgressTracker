@@ -6,11 +6,12 @@ import { SectionDTO, TaskDTO, TaskPriority, TaskStatus } from "@/types";
 import { TaskCard } from "./TaskCard";
 import { TaskModal } from "./TaskModal";
 import { DeleteTaskDialog } from "./DeleteTaskDialog";
+import { DeleteAllTasksDialog } from "./DeleteAllTasksDialog";
 import { TaskEmptyState } from "./TaskEmptyState";
 import { TaskStatsHeader } from "./TaskStatsHeader";
 import { Button } from "@/components/ui/Button";
 import { FeatureGuideModal } from "@/components/ui/FeatureGuideModal";
-import { Plus, Search } from "lucide-react";
+import { Plus, Search, Trash2 } from "lucide-react";
 
 export interface TaskListProps {
   initialTasks: TaskDTO[];
@@ -36,6 +37,7 @@ export function TaskList({
 
   // Modals
   const [isCreateOpen, setIsCreateOpen] = React.useState(false);
+  const [isDeleteAllOpen, setIsDeleteAllOpen] = React.useState(false);
   const [editingTask, setEditingTask] = React.useState<TaskDTO | null>(null);
   const [deletingTask, setDeletingTask] = React.useState<TaskDTO | null>(null);
 
@@ -84,6 +86,17 @@ export function TaskList({
 
   const pendingCount = tasks.filter((t) => t.status === "pending").length;
   const completedCount = tasks.filter((t) => t.status === "completed").length;
+
+  const currentSectionName = React.useMemo(() => {
+    if (defaultSectionId) {
+      return sections.find((s) => s.id === defaultSectionId)?.name || null;
+    }
+    return null;
+  }, [defaultSectionId, sections]);
+
+  const targetTasksCount = defaultSectionId
+    ? tasks.filter((t) => t.sectionId === defaultSectionId).length
+    : tasks.length;
 
   return (
     <div className="space-y-6">
@@ -200,6 +213,21 @@ export function TaskList({
             tip="If you reopen a completed task, its auto-activity entry is cleanly removed so your history stays 100% accurate."
           />
 
+          {/* Delete All Tasks Button */}
+          {targetTasksCount > 0 && (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => setIsDeleteAllOpen(true)}
+              className="gap-1.5 shrink-0 text-rose-600 dark:text-rose-400 hover:text-rose-700 dark:hover:text-rose-300 hover:bg-rose-500/10 hover:border-rose-500/30"
+              title="Delete all tasks"
+            >
+              <Trash2 className="w-3.5 h-3.5" />
+              <span>Delete All</span>
+            </Button>
+          )}
+
           {/* Create Task Button */}
           <Button
             onClick={() => setIsCreateOpen(true)}
@@ -263,7 +291,7 @@ export function TaskList({
         }}
       />
 
-      {/* Delete Confirmation Dialog */}
+      {/* Delete Single Task Confirmation Dialog */}
       <DeleteTaskDialog
         isOpen={!!deletingTask}
         task={deletingTask}
@@ -274,6 +302,24 @@ export function TaskList({
             setTasks((prev) => prev.filter((t) => t.id !== idToRemove));
           }
           setDeletingTask(null);
+          handleMutationSuccess();
+        }}
+      />
+
+      {/* Delete All Tasks Confirmation Dialog */}
+      <DeleteAllTasksDialog
+        isOpen={isDeleteAllOpen}
+        onClose={() => setIsDeleteAllOpen(false)}
+        sectionId={defaultSectionId}
+        sectionName={currentSectionName}
+        taskCount={targetTasksCount}
+        onSuccess={() => {
+          if (defaultSectionId) {
+            setTasks((prev) => prev.filter((t) => t.sectionId !== defaultSectionId));
+          } else {
+            setTasks([]);
+          }
+          setIsDeleteAllOpen(false);
           handleMutationSuccess();
         }}
       />

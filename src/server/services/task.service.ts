@@ -382,4 +382,53 @@ export const taskService = {
 
     return true;
   },
+
+  /**
+   * Deletes all tasks for a user, optionally scoped to a specific section.
+   * Strictly requires a valid userId to enforce multi-tenant isolation and prevent accidental bulk data loss.
+   * Batch-cleans up associated activity logs.
+   */
+  async deleteAllTasks(
+    userId: string,
+    sectionId?: string | null
+  ): Promise<{ deletedCount: number }> {
+    if (!userId || !mongoose.Types.ObjectId.isValid(userId)) {
+      throw new ValidationError("Invalid user ID");
+    }
+
+    await connectDB();
+
+    const filter: {
+      userId: mongoose.Types.ObjectId;
+      sectionId?: mongoose.Types.ObjectId;
+    } = {
+      userId: new mongoose.Types.ObjectId(userId),
+    };
+
+    if (sectionId) {
+      if (!mongoose.Types.ObjectId.isValid(sectionId)) {
+        throw new ValidationError("Invalid Section ID");
+      }
+      filter.sectionId = new mongoose.Types.ObjectId(sectionId);
+    }
+
+    // 1. Gather all matching task IDs to cleanly remove corresponding activity records
+    const tasks = await Task.find(filter, { _id: 1 }).lean().exec();
+    const taskIds = tasks.map((t) => t._id.toString());
+
+    if (taskIds.length === 0) {
+      return { deletedCount: 0 };
+    }
+
+    // 2. Batch remove related completed activities
+    await activityService.removeActivitiesByRefs(userId, taskIds, "task_completed");
+
+    // 3. Batch delete tasks matching the user-scoped filter
+    const result = await Task.deleteMany({
+      _id: { $in: taskIds.map((id) => new mongoose.Types.ObjectId(id)) },
+      userId: new mongoose.Types.ObjectId(userId),
+    }).exec();
+
+    return { deletedCount: result.deletedCount || 0 };
+  },
 };

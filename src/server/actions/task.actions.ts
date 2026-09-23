@@ -184,3 +184,43 @@ export async function deleteTaskAction(
     };
   }
 }
+
+/**
+ * Server action to delete all tasks (optionally scoped to a section).
+ */
+export async function deleteAllTasksAction(
+  sectionId?: string | null
+): Promise<ActionResponse<{ deletedCount: number }>> {
+  try {
+    const user = await requireUser();
+    const result = await taskService.deleteAllTasks(user.id, sectionId);
+
+    revalidatePath("/tasks");
+    revalidatePath("/dashboard");
+    revalidatePath("/history");
+    revalidatePath("/activities");
+    if (sectionId) {
+      revalidatePath(`/sections/${sectionId}`);
+    } else {
+      revalidatePath("/sections");
+    }
+
+    return {
+      success: true,
+      data: result,
+    };
+  } catch (error) {
+    if (error instanceof ValidationError) {
+      return {
+        success: false,
+        error: error.message,
+      };
+    }
+
+    console.error("deleteAllTasksAction error:", error);
+    return {
+      success: false,
+      error: "Failed to delete all tasks. Please try again.",
+    };
+  }
+}

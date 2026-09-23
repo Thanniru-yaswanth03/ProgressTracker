@@ -444,6 +444,27 @@ export const activityService = {
   },
 
   /**
+   * Helper for batch-removing activities linked to tasks/habits when deleted.
+   * Explicitly scoped by userId to ensure strict tenant isolation.
+   */
+  async removeActivitiesByRefs(
+    userId: string,
+    refIds: (string | mongoose.Types.ObjectId)[],
+    type: ActivityType
+  ): Promise<void> {
+    if (!mongoose.Types.ObjectId.isValid(userId) || !refIds || refIds.length === 0) {
+      return;
+    }
+
+    await connectDB();
+    await Activity.deleteMany({
+      userId: new mongoose.Types.ObjectId(userId),
+      refId: { $in: refIds.map((id) => new mongoose.Types.ObjectId(id)) },
+      type,
+    });
+  },
+
+  /**
    * Fast recent activities helper.
    */
   async getRecentActivities(
