@@ -14,6 +14,7 @@ import {
   Trash2,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { LocalTime } from "@/components/ui/ClientTime";
 
 export interface ActivityCardProps {
   activity: ActivityDTO;
@@ -22,14 +23,6 @@ export interface ActivityCardProps {
 }
 
 export function ActivityCard({ activity, onEdit, onDelete }: ActivityCardProps) {
-  const dateObj = new Date(activity.occurredAt);
-
-  // Time format e.g. "3:45 PM"
-  const formattedTime = dateObj.toLocaleTimeString(undefined, {
-    hour: "numeric",
-    minute: "2-digit",
-  });
-
   const formattedDuration = (mins?: number) => {
     if (!mins || mins <= 0) return null;
     const hours = Math.floor(mins / 60);
@@ -95,7 +88,7 @@ export function ActivityCard({ activity, onEdit, onDelete }: ActivityCardProps) 
               </span>
 
               <span className="text-xs text-[var(--muted-foreground)] font-medium">
-                {formattedTime}
+                <LocalTime iso={activity.occurredAt} />
               </span>
             </div>
 

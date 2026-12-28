@@ -172,6 +172,46 @@ npm run build
 
 ---
 
+## 🧩 Chrome Extension (Manifest V3)
+
+ProgressTracker includes a companion Chrome extension (`extension/extension/`) that stays securely synchronized with your account — Today's tasks, daily habits, streaks, completion progress, and a shared FocusTimer with background alarms, toolbar badge, and optional completion notifications.
+
+### Install (Unpacked in Chrome)
+1. Open `chrome://extensions` in Chrome.
+2. Enable **Developer mode** (top right).
+3. Click **Load unpacked** and select `extension/extension/` (or unzip the release package `ProgressTracker-Extension-v0.3.0.zip` where `manifest.json` is at the root and select that folder).
+4. Pin **ProgressTracker** to the toolbar and click **Connect ProgressTracker**.
+
+### Environment Selection (Local vs Production)
+- **Production (default):** Connects to `https://progress-tracker-three-pied.vercel.app`.
+- **Local development:** Open the extension **Settings** (sliders icon) → **Server environment** → select **Local development** (`http://localhost:3000`).
+
+### How Authentication Works
+- Uses an explicit-consent OAuth-style **PKCE (`S256`)** flow via `chrome.identity.launchWebAuthFlow`.
+- Issues short-lived single-use authorization codes (hashed with SHA-256 in MongoDB) exchanged for revocable opaque Bearer access/refresh token pairs with atomic refresh rotation and reuse detection.
+- Never stores passwords or copies website cookies.
+- Signing out from the ProgressTracker website calls `POST /api/extension/revoke-all`, immediately revoking all extension sessions and clearing its timer cache, alarms, and badge on next sync.
+- Strict CORS allows only `chrome-extension://<32-char-id>` origins; redirect URIs are locked to `https://<extensionId>.chromiumapp.org/*`.
+
+### Minimal Permissions
+- `identity` — PKCE sign-in flow via `launchWebAuthFlow`.
+- `storage` — Encrypted-at-rest profile-scoped token and timer snapshot storage.
+- `alarms` — Exact background FocusTimer completion & badge updates (zero `setInterval`).
+- `notifications` — Optional completion alerts (strictly respects Chrome notification permissions).
+
+### Required Production Configuration (Vercel)
+Ensure these environment variables are set (never commit real secrets):
+- `MONGODB_URI` — MongoDB Atlas connection string
+- `AUTH_SECRET` and `NEXTAUTH_SECRET` — Secure random 32+ byte secret (matching values)
+- `AUTH_TRUST_HOST=true` — Required behind Vercel proxy
+- `NEXTAUTH_URL` — Exact deployed origin (e.g., `https://progress-tracker-three-pied.vercel.app`)
+- `OPENROUTER_API_KEY` — OpenRouter API key for AI Assistant
+- `OPENROUTER_MODEL` — Model identifier (e.g., `openrouter/free`)
+
+After deploying to Vercel, verify `/extension/connect`, `/api/extension/*`, and `/api/focus-timer` are reachable before connecting in **Production** mode.
+
+---
+
 ## 📄 License
 
 This project is licensed under the MIT License.

@@ -10,6 +10,12 @@ export function LogoutButton() {
 
   const handleLogout = async () => {
     setIsLoading(true);
+    try {
+      // Revoke all linked Chrome extension sessions before clearing the website session
+      await fetch("/api/extension/revoke-all", { method: "POST" });
+    } catch {
+      // Never block website logout if extension revocation fails transiently
+    }
     await signOut({ callbackUrl: "/login" });
   };
 

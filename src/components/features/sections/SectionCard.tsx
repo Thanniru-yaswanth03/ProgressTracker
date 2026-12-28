@@ -5,6 +5,7 @@ import { SectionDTO } from "@/types";
 import { Card } from "@/components/ui/Card";
 import { Edit2, ExternalLink, Folder, Trash2 } from "lucide-react";
 import Link from "next/link";
+import { LocalDate } from "@/components/ui/ClientTime";
 
 export interface SectionCardProps {
   section: SectionDTO;
@@ -13,12 +14,6 @@ export interface SectionCardProps {
 }
 
 export function SectionCard({ section, onEdit, onDelete }: SectionCardProps) {
-  const formattedDate = new Date(section.createdAt).toLocaleDateString(undefined, {
-    month: "short",
-    day: "numeric",
-    year: "numeric",
-  });
-
   return (
     <Card className="group flex flex-col justify-between transition-all duration-200 p-5 relative overflow-hidden">
       {/* Top Color Accent Line */}
@@ -48,7 +43,7 @@ export function SectionCard({ section, onEdit, onDelete }: SectionCardProps) {
               <h3 className="font-bold text-sm sm:text-base text-[var(--foreground)] truncate transition-colors">
                 {section.name}
               </h3>
-              <p className="text-[10px] text-[var(--muted-foreground)]">Created {formattedDate}</p>
+              <p className="text-[10px] text-[var(--muted-foreground)]">Created <LocalDate iso={section.createdAt} /></p>
             </div>
           </div>
 

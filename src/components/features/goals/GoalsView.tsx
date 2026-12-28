@@ -3,90 +3,86 @@
 import * as React from "react";
 import { useRouter } from "next/navigation";
 import { GoalDTO, SectionDTO } from "@/types";
-import { GoalCard } from "./GoalCard";
 import { GoalFormModal } from "./GoalFormModal";
 import { QuickProgressModal } from "./QuickProgressModal";
 import { DeleteGoalDialog } from "./DeleteGoalDialog";
+import { PageHeader } from "@/components/navigation/PageHeader";
 import { FeatureGuideModal } from "@/components/ui/FeatureGuideModal";
-import { Button } from "@/components/ui/Button";
+import { DashboardHero } from "@/components/features/dashboard/DashboardHero";
+import { useTodayFormatted } from "@/components/ui/ClientTime";
+import {
+  updateGoalProgressAction,
+  toggleGoalPauseAction,
+  completeGoalAction,
+} from "@/server/actions/goal.actions";
+import { useToast } from "@/components/providers/ToastProvider";
 import {
   CheckCircle2,
-  Layers,
+  Pause,
+  Pencil,
+  Play,
   Plus,
   Search,
-  Sparkles,
   Target,
+  Trash2,
   TrendingUp,
 } from "lucide-react";
+import { cn } from "@/lib/utils";
 
 interface GoalsViewProps {
   initialGoals: GoalDTO[];
   sections: SectionDTO[];
 }
 
-type TabType = "active" | "completed" | "paused" | "all";
+type TabType = "all" | "active" | "paused" | "completed";
 
 export function GoalsView({ initialGoals, sections }: GoalsViewProps) {
   const router = useRouter();
+  const toast = useToast();
   const [goals, setGoals] = React.useState<GoalDTO[]>(initialGoals);
 
-  const [activeTab, setActiveTab] = React.useState<TabType>("active");
+  const [activeTab, setActiveTab] = React.useState<TabType>("all");
   const [selectedSection, setSelectedSection] = React.useState<string>("all");
   const [searchQuery, setSearchQuery] = React.useState<string>("");
+  const [busyId, setBusyId] = React.useState<string | null>(null);
 
   const [isFormModalOpen, setIsFormModalOpen] = React.useState(false);
   const [editingGoal, setEditingGoal] = React.useState<GoalDTO | null>(null);
-
-  const [isQuickProgressOpen, setIsQuickProgressOpen] = React.useState(false);
   const [quickProgressGoal, setQuickProgressGoal] = React.useState<GoalDTO | null>(null);
-
   const [deletingGoal, setDeletingGoal] = React.useState<GoalDTO | null>(null);
 
   React.useEffect(() => {
     setGoals(initialGoals);
   }, [initialGoals]);
 
-  // Filter goals
-  const filteredGoals = React.useMemo(() => {
-    return goals.filter((g) => {
-      // Tab filter
-      if (activeTab === "active" && g.status !== "in_progress") return false;
-      if (activeTab === "completed" && g.status !== "completed") return false;
-      if (activeTab === "paused" && g.status !== "paused") return false;
-
-      // Section filter
-      if (selectedSection !== "all" && g.sectionId !== selectedSection) {
-        return false;
-      }
-
-      // Search query
-      if (searchQuery.trim()) {
-        const q = searchQuery.toLowerCase().trim();
-        const matchTitle = g.title.toLowerCase().includes(q);
-        const matchDesc = g.description?.toLowerCase().includes(q);
-        const matchUnit = g.unit.toLowerCase().includes(q);
-        const matchSection = g.section?.name.toLowerCase().includes(q);
-        if (!matchTitle && !matchDesc && !matchUnit && !matchSection) {
-          return false;
-        }
-      }
-
-      return true;
-    });
-  }, [goals, activeTab, selectedSection, searchQuery]);
-
-  // Overall Statistics
-  const totalCount = goals.length;
   const activeCount = goals.filter((g) => g.status === "in_progress").length;
   const completedCount = goals.filter((g) => g.status === "completed").length;
   const pausedCount = goals.filter((g) => g.status === "paused").length;
-
   const avgProgress =
-    totalCount > 0
-      ? Math.round(
-          goals.reduce((sum, g) => sum + g.progressPercentage, 0) / totalCount
-        )
+    goals.length > 0
+      ? Math.round(goals.reduce((sum, g) => sum + g.progressPercentage, 0) / goals.length)
       : 0;
+
+  const pinnedGoal = goals.find((g) => g.status === "in_progress") || null;
+
+  const filteredGoals = React.useMemo(() => {
+    return goals.filter((g) => {
+      if (activeTab === "active" && g.status !== "in_progress") return false;
+      if (activeTab === "completed" && g.status !== "completed") return false;
+      if (activeTab === "paused" && g.status !== "paused") return false;
+      if (selectedSection !== "all" && g.sectionId !== selectedSection) return false;
+      if (searchQuery.trim()) {
+        const q = searchQuery.toLowerCase().trim();
+        const hit =
+          g.title.toLowerCase().includes(q) ||
+          g.description?.toLowerCase().includes(q) ||
+          g.unit.toLowerCase().includes(q) ||
+          g.section?.name.toLowerCase().includes(q);
+        if (!hit) return false;
+      }
+      return true;
+    });
+  }, [goals, activeTab, selectedSection, searchQuery]);
 
   const handleOpenCreate = () => {
     setEditingGoal(null);
@@ -98,270 +94,371 @@ export function GoalsView({ initialGoals, sections }: GoalsViewProps) {
     setIsFormModalOpen(true);
   };
 
-  const handleOpenQuickProgress = (goal: GoalDTO) => {
-    setQuickProgressGoal(goal);
-    setIsQuickProgressOpen(true);
+  const handleQuickBump = async (goal: GoalDTO, delta: number) => {
+    if (busyId) return;
+    const nextVal = Math.min(goal.targetValue, goal.currentValue + delta);
+    if (nextVal === goal.currentValue) return;
+    setBusyId(goal.id);
+    try {
+      const res = await updateGoalProgressAction(goal.id, nextVal);
+      if (res.success && res.data) {
+        setGoals((prev) => prev.map((g) => (g.id === goal.id ? res.data! : g)));
+        toast.success(
+          nextVal >= goal.targetValue ? "Goal completed" : "Progress updated",
+          `${nextVal} / ${goal.targetValue} ${goal.unit}`
+        );
+        router.refresh();
+      } else {
+        toast.error("Failed to update progress", res.error || "Please try again.");
+      }
+    } catch {
+      toast.error("Failed to update progress", "An unexpected error occurred.");
+    } finally {
+      setBusyId(null);
+    }
   };
 
-  const handleDelete = (goal: GoalDTO) => {
-    setDeletingGoal(goal);
+  const handleTogglePause = async (goal: GoalDTO) => {
+    if (busyId) return;
+    setBusyId(goal.id);
+    try {
+      const res = await toggleGoalPauseAction(goal.id);
+      if (res.success && res.data) {
+        setGoals((prev) => prev.map((g) => (g.id === goal.id ? res.data! : g)));
+        toast.success(
+          res.data.status === "paused" ? "Goal paused" : "Goal resumed",
+          `"${goal.title}"`
+        );
+        router.refresh();
+      } else {
+        toast.error("Failed to update status", res.error || "Please try again.");
+      }
+    } catch {
+      toast.error("Failed to update status", "An unexpected error occurred.");
+    } finally {
+      setBusyId(null);
+    }
   };
 
-  const handleMutationSuccess = () => {
-    router.refresh();
+  const handleComplete = async (goal: GoalDTO) => {
+    if (busyId) return;
+    setBusyId(goal.id);
+    try {
+      const res = await completeGoalAction(goal.id);
+      if (res.success && res.data) {
+        setGoals((prev) => prev.map((g) => (g.id === goal.id ? res.data! : g)));
+        toast.success("Goal completed", `"${goal.title}"`);
+        router.refresh();
+      } else {
+        toast.error("Failed to complete goal", res.error || "Please try again.");
+      }
+    } catch {
+      toast.error("Failed to complete goal", "An unexpected error occurred.");
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const todayFormatted = useTodayFormatted();
+
+  const statusLabel: Record<GoalDTO["status"], string> = {
+    in_progress: "Active",
+    paused: "Paused",
+    completed: "Completed",
+    cancelled: "Cancelled",
   };
 
   return (
-    <div className="space-y-6">
-      {/* Header Banner */}
-      <div className="relative overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-6 sm:p-8 shadow-[var(--shadow-card)] transition-all">
-        <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 relative z-10">
-          <div>
-            <div className="flex items-center gap-2 text-[var(--primary)] text-xs font-bold uppercase tracking-wider mb-1.5">
-              <Target className="w-4 h-4" />
-              <span>Milestone Targets</span>
-            </div>
-            <h1 className="text-2xl sm:text-3xl font-extrabold text-[var(--foreground)] tracking-tight">
-              Goals & Milestones
-            </h1>
-            <p className="text-xs sm:text-sm text-[var(--muted-foreground)] mt-1 max-w-xl leading-relaxed">
-              Track quantifiable long-term objectives with custom units, progress steppers, and deadline timers.
-            </p>
-          </div>
-
-          <div className="flex items-center gap-2.5">
+    <div className="space-y-5 max-[760px]:space-y-3.5">
+      <PageHeader
+        title="Goals"
+        subtitle={todayFormatted}
+        primaryLabel="New goal"
+        onPrimary={handleOpenCreate}
+        secondaryActions={
+          <div className="hidden min-[761px]:block">
             <FeatureGuideModal
               featureName="Goals"
-              title="How Goals & Milestones Work"
-              subtitle="Set quantifiable targets and track long-term progress with visual progress bars."
+              title="How Goals Work"
+              subtitle="Set measurable targets and track long-term progress."
               steps={[
                 {
-                  title: "Target Value & Custom Unit",
-                  description: "Set a measurable target number and unit (e.g. Problems, Hours, Books, or Percent).",
-                  example: "Target: 50 | Unit: Problems",
+                  title: "Target Value & Unit",
+                  description: "Define a target number and unit such as problems, hours, books, or pages.",
+                  example: "Target: 100 | Unit: problems",
                 },
                 {
-                  title: "One-Click Quick Progress",
-                  description: "Use the quick +1 or +5 stepper buttons on any goal card to log completed increments without opening a form.",
+                  title: "Quick Progress Updates",
+                  description: "Use +1 directly on a goal row or open Log progress to add custom increments.",
                 },
                 {
-                  title: "Automatic 100% Completion",
-                  description: "Once your current progress reaches the target, the goal automatically completes and logs a milestone victory.",
+                  title: "Pause & Resume",
+                  description: "Pause goals anytime without losing recorded progress.",
                 },
                 {
-                  title: "Pause and Resume",
-                  description: "Temporarily pause goals when on vacation or reorganizing priorities without losing your saved progress.",
+                  title: "Completion",
+                  description: "Reaching 100% automatically marks the goal completed.",
                 },
               ]}
-              tip="Progress cannot exceed the target value or go below zero, ensuring your completion percentage stays 100% accurate."
             />
+          </div>
+        }
+      />
 
-            <Button
+      {/* Pinned Goal Hero Banner */}
+      <DashboardHero goal={pinnedGoal} sections={sections} />
+
+      {/* Slim 3-Column Summary Strip */}
+      <div className="grid grid-cols-3 border border-[var(--border)] bg-[var(--surface)] rounded-[16px] overflow-hidden shadow-[var(--shadow-card)]">
+        <div className="flex items-center gap-3 px-[22px] py-[18px] text-[14px] text-[var(--muted-foreground)] max-[760px]:flex-col max-[760px]:gap-[3px] max-[760px]:py-3.5 max-[760px]:px-2 max-[760px]:text-[12px]">
+          <Target className="w-5 h-5 text-[var(--primary-bright)] shrink-0 max-[760px]:hidden" />
+          <span className="truncate">Active</span>
+          <b className="ml-auto text-[19px] font-bold text-[var(--foreground)] tabular-nums max-[760px]:ml-0 max-[760px]:text-[17px]">
+            {activeCount}
+          </b>
+        </div>
+
+        <div className="flex items-center gap-3 px-[22px] py-[18px] text-[14px] text-[var(--muted-foreground)] border-l border-[var(--border)] max-[760px]:flex-col max-[760px]:gap-[3px] max-[760px]:py-3.5 max-[760px]:px-2 max-[760px]:text-[12px]">
+          <CheckCircle2 className="w-5 h-5 text-[var(--secondary)] shrink-0 max-[760px]:hidden" />
+          <span className="truncate">Completed</span>
+          <b className="ml-auto text-[19px] font-bold text-[var(--foreground)] tabular-nums max-[760px]:ml-0 max-[760px]:text-[17px]">
+            {completedCount}
+          </b>
+        </div>
+
+        <div className="flex items-center gap-3 px-[22px] py-[18px] text-[14px] text-[var(--muted-foreground)] border-l border-[var(--border)] max-[760px]:flex-col max-[760px]:gap-[3px] max-[760px]:py-3.5 max-[760px]:px-2 max-[760px]:text-[12px]">
+          <TrendingUp className="w-5 h-5 text-[var(--secondary)] shrink-0 max-[760px]:hidden" />
+          <span className="truncate">Avg progress</span>
+          <b className="ml-auto text-[19px] font-bold text-[var(--foreground)] tabular-nums max-[760px]:ml-0 max-[760px]:text-[17px]">
+            {avgProgress}%
+          </b>
+        </div>
+      </div>
+
+      {/* All Goals Divided Panel */}
+      <section className="bg-[var(--surface)] border border-[var(--border)] rounded-[20px] p-[20px_22px] shadow-[var(--shadow-card)] max-[760px]:rounded-[16px] max-[760px]:p-3.5 space-y-4">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+          <div className="flex items-center gap-2 flex-wrap">
+            <h2 className="text-[19px] font-bold tracking-[-0.04em] text-[var(--foreground)] mr-1 max-[760px]:text-[17px]">
+              All goals
+            </h2>
+
+            <div className="flex items-center gap-1 flex-wrap">
+              {(
+                [
+                  { id: "all", label: `All (${goals.length})` },
+                  { id: "active", label: `Active (${activeCount})` },
+                  { id: "paused", label: `Paused (${pausedCount})` },
+                  { id: "completed", label: `Completed (${completedCount})` },
+                ] as const
+              ).map((tab) => (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setActiveTab(tab.id)}
+                  className={cn(
+                    "px-3 min-h-[34px] max-[760px]:min-h-[38px] rounded-[8px] text-[13px] font-medium transition-colors cursor-pointer whitespace-nowrap",
+                    activeTab === tab.id
+                      ? "bg-[var(--secondary)] text-white font-semibold"
+                      : "bg-[var(--surface-sub)] text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
+                  )}
+                >
+                  {tab.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="relative flex-1 sm:flex-initial min-w-[160px]">
+              <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-[var(--muted-foreground)] pointer-events-none" />
+              <input
+                type="search"
+                aria-label="Search goals"
+                placeholder="Search goals…"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                className="w-full rounded-[9px] bg-[var(--input)] border border-[var(--border)] pl-9 pr-3 min-h-[38px] text-[14px] text-[var(--foreground)] placeholder:text-[var(--muted-foreground)] focus:outline-none focus:border-[var(--ring)]"
+              />
+            </div>
+
+            {sections.length > 0 && (
+              <select
+                aria-label="Filter by section"
+                value={selectedSection}
+                onChange={(e) => setSelectedSection(e.target.value)}
+                className="rounded-[9px] bg-[var(--input)] border border-[var(--border)] px-3 min-h-[38px] text-[14px] text-[var(--foreground)] focus:outline-none focus:border-[var(--ring)] cursor-pointer"
+              >
+                <option value="all">All sections</option>
+                {sections.map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {s.name}
+                  </option>
+                ))}
+              </select>
+            )}
+          </div>
+        </div>
+
+        {filteredGoals.length === 0 ? (
+          <div className="border-t border-[var(--border)] py-10 text-center space-y-3">
+            <p className="text-[15px] text-[var(--muted-foreground)]">
+              {goals.length === 0 ? "No goals yet. Create your first target to track progress." : "No goals match this view."}
+            </p>
+            <button
+              type="button"
               onClick={handleOpenCreate}
-              size="md"
-              className="gap-2 shadow-xs"
+              className="inline-flex items-center gap-2 rounded-[10px] bg-[var(--primary)] hover:bg-[var(--primary-hover)] text-white font-semibold text-[14px] px-4 min-h-[40px] cursor-pointer"
             >
               <Plus className="w-4 h-4" />
-              <span>New Goal</span>
-            </Button>
+              <span>New goal</span>
+            </button>
           </div>
-        </div>
-      </div>
+        ) : (
+          <div>
+            {filteredGoals.map((goal) => {
+              const isCompleted = goal.status === "completed";
+              const isPaused = goal.status === "paused";
+              const isBusy = busyId === goal.id;
+              const pct = Math.max(0, Math.min(100, Math.round(goal.progressPercentage)));
+              const deadline = goal.targetDate ? goal.targetDate.slice(0, 10) : null;
 
-      {/* KPI Stats Grid */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-        {/* Total Goals */}
-        <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4 shadow-xs">
-          <div className="flex items-center justify-between mb-2">
-            <span className="text-[11px] font-bold text-[var(--muted-foreground)] uppercase tracking-wider">
-              Total Goals
-            </span>
-            <div className="w-7 h-7 rounded-lg bg-[var(--surface-sub)] flex items-center justify-center text-[var(--foreground)]">
-              <Target className="w-3.5 h-3.5" />
-            </div>
+              return (
+                <div
+                  key={goal.id}
+                  className={cn(
+                    "py-4 border-t border-[var(--border)] space-y-2.5",
+                    isPaused && "opacity-80"
+                  )}
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <h3 className="text-[16px] font-semibold text-[var(--foreground)] break-words">
+                          {goal.title}
+                        </h3>
+                        {goal.section && (
+                          <span
+                            className="inline-flex items-center px-2 py-0.5 rounded-[6px] text-[11px] font-medium"
+                            style={{
+                              backgroundColor: `color-mix(in srgb, ${goal.section.color || "#64707b"} 11%, var(--surface))`,
+                              color: `color-mix(in srgb, ${goal.section.color || "#64707b"} 65%, var(--foreground))`,
+                            }}
+                          >
+                            {goal.section.name}
+                          </span>
+                        )}
+                      </div>
+                      {goal.description && (
+                        <p className="text-[13px] text-[var(--muted-foreground)] mt-0.5 line-clamp-2">
+                          {goal.description}
+                        </p>
+                      )}
+                    </div>
+
+                    <div className="flex items-center gap-0.5 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => handleOpenEdit(goal)}
+                        aria-label={`Edit ${goal.title}`}
+                        title={`Edit ${goal.title}`}
+                        className="w-9 h-9 rounded-[9px] grid place-items-center text-[var(--muted-foreground)] hover:bg-[var(--surface-sub)] hover:text-[var(--foreground)] transition-colors cursor-pointer"
+                      >
+                        <Pencil className="w-4 h-4" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setDeletingGoal(goal)}
+                        aria-label={`Delete ${goal.title}`}
+                        title={`Delete ${goal.title}`}
+                        className="w-9 h-9 rounded-[9px] grid place-items-center text-[var(--muted-foreground)] hover:bg-[var(--danger-soft)] hover:text-[var(--danger)] transition-colors cursor-pointer"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Progress Bar */}
+                  <div className="h-[8px] rounded-[6px] overflow-hidden bg-[var(--surface-sub)]">
+                    <div
+                      className={cn(
+                        "h-full rounded-[6px] transition-[width] duration-300",
+                        isCompleted ? "bg-[var(--success-fill)]" : "bg-[var(--primary-bright)]"
+                      )}
+                      style={{ width: `${pct}%` }}
+                    />
+                  </div>
+
+                  {/* Meta & Action Row */}
+                  <div className="flex items-center justify-between gap-2 flex-wrap">
+                    <small className="text-[13px] text-[var(--muted-foreground)] tabular-nums">
+                      <b className="text-[var(--foreground)] font-semibold">
+                        {goal.currentValue} / {goal.targetValue}
+                      </b>{" "}
+                      {goal.unit} &middot; {pct}% &middot; {statusLabel[goal.status]}
+                      {deadline ? ` · Due ${deadline}` : ""}
+                    </small>
+
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      {!isCompleted && !isPaused && (
+                        <>
+                          <button
+                            type="button"
+                            disabled={isBusy || goal.currentValue >= goal.targetValue}
+                            onClick={() => handleQuickBump(goal, 1)}
+                            className="inline-flex items-center gap-1 px-2.5 min-h-[34px] rounded-[8px] bg-[var(--surface-sub)] hover:bg-[var(--surface-hover)] text-[13px] font-semibold text-[var(--foreground)] transition-colors cursor-pointer disabled:opacity-50"
+                          >
+                            <Plus className="w-3.5 h-3.5" />1
+                          </button>
+                          <button
+                            type="button"
+                            disabled={isBusy}
+                            onClick={() => setQuickProgressGoal(goal)}
+                            className="inline-flex items-center px-3 min-h-[34px] rounded-[8px] bg-[var(--surface-sub)] hover:bg-[var(--surface-hover)] text-[13px] font-semibold text-[var(--foreground)] transition-colors cursor-pointer disabled:opacity-50"
+                          >
+                            Update
+                          </button>
+                          <button
+                            type="button"
+                            disabled={isBusy}
+                            onClick={() => handleTogglePause(goal)}
+                            className="inline-flex items-center gap-1 px-2.5 min-h-[34px] rounded-[8px] text-[13px] text-[var(--muted-foreground)] hover:bg-[var(--surface-sub)] hover:text-[var(--foreground)] transition-colors cursor-pointer disabled:opacity-50"
+                          >
+                            <Pause className="w-3.5 h-3.5" />
+                            <span>Pause</span>
+                          </button>
+                          <button
+                            type="button"
+                            disabled={isBusy}
+                            onClick={() => handleComplete(goal)}
+                            className="inline-flex items-center gap-1 px-2.5 min-h-[34px] rounded-[8px] text-[13px] text-[var(--secondary)] hover:bg-[var(--success-soft)] transition-colors cursor-pointer disabled:opacity-50"
+                          >
+                            <CheckCircle2 className="w-3.5 h-3.5" />
+                            <span>Done</span>
+                          </button>
+                        </>
+                      )}
+
+                      {isPaused && (
+                        <button
+                          type="button"
+                          disabled={isBusy}
+                          onClick={() => handleTogglePause(goal)}
+                          className="inline-flex items-center gap-1 px-3 min-h-[34px] rounded-[8px] bg-[var(--surface-sub)] hover:bg-[var(--surface-hover)] text-[13px] font-semibold text-[var(--foreground)] transition-colors cursor-pointer disabled:opacity-50"
+                        >
+                          <Play className="w-3.5 h-3.5" />
+                          <span>Resume</span>
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
           </div>
-          <div className="text-xl font-extrabold text-[var(--foreground)] tracking-tight">{totalCount}</div>
-        </div>
+        )}
+      </section>
 
-        {/* Active Goals */}
-        <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4 shadow-xs">
-          <div className="flex items-center justify-between mb-2">
-            <span className="text-[11px] font-bold text-[var(--primary)] uppercase tracking-wider">
-              Active Goals
-            </span>
-            <div className="w-7 h-7 rounded-lg bg-[var(--primary-soft)] border border-[var(--primary-soft-border)] flex items-center justify-center text-[var(--primary)]">
-              <Sparkles className="w-3.5 h-3.5" />
-            </div>
-          </div>
-          <div className="text-xl font-extrabold text-[var(--foreground)] tracking-tight">{activeCount}</div>
-        </div>
-
-        {/* Completed Goals */}
-        <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4 shadow-xs">
-          <div className="flex items-center justify-between mb-2">
-            <span className="text-[11px] font-bold text-emerald-700 dark:text-emerald-400 uppercase tracking-wider">
-              Completed
-            </span>
-            <div className="w-7 h-7 rounded-lg bg-emerald-500/10 border border-emerald-500/20 flex items-center justify-center text-emerald-600 dark:text-emerald-400">
-              <CheckCircle2 className="w-3.5 h-3.5" />
-            </div>
-          </div>
-          <div className="text-xl font-extrabold text-[var(--foreground)] tracking-tight">{completedCount}</div>
-        </div>
-
-        {/* Avg Progress */}
-        <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4 shadow-xs">
-          <div className="flex items-center justify-between mb-2">
-            <span className="text-[11px] font-bold text-[var(--secondary)] uppercase tracking-wider">
-              Avg Progress
-            </span>
-            <div className="w-7 h-7 rounded-lg bg-[var(--secondary-soft)] border border-[var(--secondary)]/25 flex items-center justify-center text-[var(--secondary)]">
-              <TrendingUp className="w-3.5 h-3.5" />
-            </div>
-          </div>
-          <div className="text-xl font-extrabold text-[var(--foreground)] tracking-tight">{avgProgress}%</div>
-        </div>
-      </div>
-
-      {/* Filter Toolbar & Tab Controls */}
-      <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-4 pt-1">
-        {/* Status Tabs */}
-        <div className="flex items-center p-1 bg-[var(--surface)] border border-[var(--border)] rounded-xl overflow-x-auto shadow-xs self-start">
-          <button
-            type="button"
-            onClick={() => setActiveTab("active")}
-            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all whitespace-nowrap cursor-pointer ${
-              activeTab === "active"
-                ? "bg-[var(--primary)] text-white shadow-xs font-bold"
-                : "text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
-            }`}
-          >
-            <span>Active</span>
-            <span className="px-1.5 py-0.2 rounded-md bg-black/20 text-[10px] font-bold">
-              {activeCount}
-            </span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setActiveTab("completed")}
-            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all whitespace-nowrap cursor-pointer ${
-              activeTab === "completed"
-                ? "bg-emerald-600 text-white shadow-xs font-bold"
-                : "text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
-            }`}
-          >
-            <span>Completed</span>
-            <span className="px-1.5 py-0.2 rounded-md bg-black/20 text-[10px] font-bold">
-              {completedCount}
-            </span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setActiveTab("paused")}
-            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all whitespace-nowrap cursor-pointer ${
-              activeTab === "paused"
-                ? "bg-amber-600 text-white shadow-xs font-bold"
-                : "text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
-            }`}
-          >
-            <span>Paused</span>
-            <span className="px-1.5 py-0.2 rounded-md bg-black/20 text-[10px] font-bold">
-              {pausedCount}
-            </span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setActiveTab("all")}
-            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all whitespace-nowrap cursor-pointer ${
-              activeTab === "all"
-                ? "bg-[var(--surface-sub)] text-[var(--foreground)] shadow-xs font-bold border border-[var(--border)]"
-                : "text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
-            }`}
-          >
-            <span>All Goals</span>
-            <span className="px-1.5 py-0.2 rounded-md bg-[var(--border)] text-[10px] font-bold">
-              {totalCount}
-            </span>
-          </button>
-        </div>
-
-        {/* Section Filter & Search */}
-        <div className="flex items-center gap-3">
-          {/* Section Filter */}
-          <div className="relative">
-            <select
-              value={selectedSection}
-              onChange={(e) => setSelectedSection(e.target.value)}
-              className="appearance-none pl-8 pr-7 py-1.5 rounded-xl bg-[var(--input)] border border-[var(--border)] text-xs font-semibold text-[var(--foreground)] focus:outline-none focus:border-[var(--ring)] cursor-pointer"
-            >
-              <option value="all">All Sections</option>
-              {sections.map((s) => (
-                <option key={s.id} value={s.id}>
-                  {s.name}
-                </option>
-              ))}
-            </select>
-            <Layers className="w-3.5 h-3.5 text-[var(--muted-foreground)] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-          </div>
-
-          {/* Search Input */}
-          <div className="relative flex-1 sm:w-60">
-            <input
-              type="text"
-              placeholder="Search goals..."
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              className="w-full pl-8 pr-3 py-1.5 rounded-xl bg-[var(--input)] border border-[var(--border)] text-xs text-[var(--foreground)] placeholder-[var(--muted-foreground)] focus:outline-none focus:border-[var(--ring)] focus:ring-3 focus:ring-[var(--primary-soft)]"
-            />
-            <Search className="w-3.5 h-3.5 text-[var(--muted-foreground)] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-          </div>
-        </div>
-      </div>
-
-      {/* Goals Grid */}
-      {filteredGoals.length === 0 ? (
-        <div className="rounded-2xl border border-dashed border-[var(--border)] p-12 text-center bg-[var(--surface)]">
-          <div className="w-14 h-14 rounded-2xl bg-[var(--primary-soft)] text-[var(--primary)] border border-[var(--primary-soft-border)] flex items-center justify-center mx-auto mb-3">
-            <Target className="w-7 h-7" />
-          </div>
-          <h3 className="text-base sm:text-lg font-bold text-[var(--foreground)] mb-1">
-            {searchQuery || selectedSection !== "all" || activeTab !== "active"
-              ? "No goals matching filter"
-              : "No active goals yet"}
-          </h3>
-          <p className="text-xs sm:text-sm text-[var(--muted-foreground)] max-w-sm mx-auto mb-6">
-            {searchQuery || selectedSection !== "all" || activeTab !== "active"
-              ? "Try adjusting your search terms or filter selection to find what you're looking for."
-              : "Set your first quantifiable target, whether it's solving 100 coding problems or reading 12 books."}
-          </p>
-          <Button
-            onClick={handleOpenCreate}
-            size="md"
-            className="gap-2"
-          >
-            <Plus className="w-4 h-4" />
-            <span>Create Your First Goal</span>
-          </Button>
-        </div>
-      ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
-          {filteredGoals.map((goal) => (
-            <GoalCard
-              key={goal.id}
-              goal={goal}
-              onEdit={handleOpenEdit}
-              onDelete={handleDelete}
-              onQuickProgress={handleOpenQuickProgress}
-              onMutationSuccess={handleMutationSuccess}
-            />
-          ))}
-        </div>
-      )}
-
-      {/* Goal Create/Edit Modal */}
       <GoalFormModal
         isOpen={isFormModalOpen}
         onClose={() => setIsFormModalOpen(false)}
@@ -373,25 +470,23 @@ export function GoalsView({ initialGoals, sections }: GoalsViewProps) {
             savedGoal,
             ...prev.filter((g) => g.id !== savedGoal.id),
           ]);
-          handleMutationSuccess();
+          router.refresh();
         }}
       />
 
-      {/* Quick Progress Stepper Modal */}
       <QuickProgressModal
-        isOpen={isQuickProgressOpen}
-        onClose={() => setIsQuickProgressOpen(false)}
+        isOpen={!!quickProgressGoal}
+        onClose={() => setQuickProgressGoal(null)}
         goal={quickProgressGoal}
         onSuccess={(updatedGoal) => {
-          setIsQuickProgressOpen(false);
+          setQuickProgressGoal(null);
           setGoals((prev) =>
             prev.map((g) => (g.id === updatedGoal.id ? updatedGoal : g))
           );
-          handleMutationSuccess();
+          router.refresh();
         }}
       />
 
-      {/* Delete Goal Dialog */}
       <DeleteGoalDialog
         isOpen={!!deletingGoal}
         goal={deletingGoal}
@@ -402,7 +497,7 @@ export function GoalsView({ initialGoals, sections }: GoalsViewProps) {
             setGoals((prev) => prev.filter((g) => g.id !== idToRemove));
           }
           setDeletingGoal(null);
-          handleMutationSuccess();
+          router.refresh();
         }}
       />
     </div>

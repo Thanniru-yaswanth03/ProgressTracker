@@ -3,20 +3,36 @@
 import * as React from "react";
 import { useRouter } from "next/navigation";
 import { ActivityDTO, SectionDTO } from "@/types";
-import { ActivityCard } from "./ActivityCard";
 import { ActivityModal } from "./ActivityModal";
 import { DeleteActivityDialog } from "./DeleteActivityDialog";
 import { ActivityEmptyState } from "./ActivityEmptyState";
-import { ActivityStatsBanner } from "./ActivityStatsBanner";
-import { Button } from "@/components/ui/Button";
+import { PageHeader } from "@/components/navigation/PageHeader";
 import { FeatureGuideModal } from "@/components/ui/FeatureGuideModal";
-import { Calendar, Plus, Search } from "lucide-react";
+import { LocalTime, useIsHydrated, useTodayFormatted } from "@/components/ui/ClientTime";
+import {
+  CircleCheck,
+  NotebookPen,
+  Pencil,
+  Plus,
+  Search,
+  Timer,
+  Trash2,
+} from "lucide-react";
 
 export interface ActivityTimelineProps {
   initialActivities: ActivityDTO[];
   sections: SectionDTO[];
   defaultSectionId?: string | null;
   hideStats?: boolean;
+}
+
+function formatMinutes(mins: number): string {
+  if (mins >= 60) {
+    const h = Math.floor(mins / 60);
+    const m = mins % 60;
+    return m ? `${h}h ${m}m` : `${h}h`;
+  }
+  return `${mins}m`;
 }
 
 export function ActivityTimeline({
@@ -28,12 +44,10 @@ export function ActivityTimeline({
   const router = useRouter();
   const [activities, setActivities] = React.useState<ActivityDTO[]>(initialActivities);
 
-  // Filters
   const [sectionFilter, setSectionFilter] = React.useState<string>(defaultSectionId || "all");
   const [tagFilter, setTagFilter] = React.useState<string>("all");
   const [searchQuery, setSearchQuery] = React.useState("");
 
-  // Modals
   const [isLogOpen, setIsLogOpen] = React.useState(false);
   const [editingActivity, setEditingActivity] = React.useState<ActivityDTO | null>(null);
   const [deletingActivity, setDeletingActivity] = React.useState<ActivityDTO | null>(null);
@@ -42,7 +56,6 @@ export function ActivityTimeline({
     setActivities(initialActivities);
   }, [initialActivities]);
 
-  // Extract all unique tags across activities for tag dropdown
   const allTags = React.useMemo(() => {
     const tags = new Set<string>();
     activities.forEach((a) => a.tags?.forEach((t) => tags.add(t)));
@@ -51,16 +64,13 @@ export function ActivityTimeline({
 
   const filteredActivities = React.useMemo(() => {
     return activities.filter((act) => {
-      // Section filter
       if (sectionFilter !== "all") {
         if (sectionFilter === "none" && act.sectionId) return false;
         if (sectionFilter !== "none" && act.sectionId !== sectionFilter) return false;
       }
 
-      // Tag filter
       if (tagFilter !== "all" && !act.tags?.includes(tagFilter)) return false;
 
-      // Search query
       if (searchQuery.trim()) {
         const query = searchQuery.toLowerCase().trim();
         const matchTitle = act.title.toLowerCase().includes(query);
@@ -74,198 +84,279 @@ export function ActivityTimeline({
     });
   }, [activities, sectionFilter, tagFilter, searchQuery]);
 
-  // Group activities chronologically by day
-  const groupedActivities = React.useMemo(() => {
-    const groups: { label: string; date: string; items: ActivityDTO[] }[] = [];
-    const groupMap = new Map<string, ActivityDTO[]>();
+  const hydrated = useIsHydrated();
+  const totalMinutes = activities.reduce((n, a) => n + (a.duration || 0), 0);
+  const todayKey = hydrated ? new Date().toLocaleDateString("sv-SE") : "";
+  const todayMinutes = hydrated
+    ? activities
+        .filter((a) => new Date(a.occurredAt).toLocaleDateString("sv-SE") === todayKey)
+        .reduce((n, a) => n + (a.duration || 0), 0)
+    : 0;
 
-    const todayStr = new Date().toDateString();
+  const groupedActivities = React.useMemo(() => {
+    const groups: { label: string; date: string; items: ActivityDTO[]; totalMins: number }[] = [];
+    const map = new Map<string, ActivityDTO[]>();
+    const todayStr = hydrated ? new Date().toDateString() : "";
     const yesterday = new Date();
     yesterday.setDate(yesterday.getDate() - 1);
-    const yesterdayStr = yesterday.toDateString();
+    const yesterdayStr = hydrated ? yesterday.toDateString() : "";
 
     filteredActivities.forEach((act) => {
-      const actDate = new Date(act.occurredAt);
-      const dateKey = actDate.toISOString().split("T")[0]; // YYYY-MM-DD
-
-      if (!groupMap.has(dateKey)) {
-        groupMap.set(dateKey, []);
-      }
-      groupMap.get(dateKey)!.push(act);
+      const dateKey = hydrated
+        ? new Date(act.occurredAt).toLocaleDateString("sv-SE")
+        : act.occurredAt.slice(0, 10);
+      if (!map.has(dateKey)) map.set(dateKey, []);
+      map.get(dateKey)!.push(act);
     });
 
-    // Sort group keys descending
-    const sortedKeys = Array.from(groupMap.keys()).sort((a, b) => b.localeCompare(a));
-
-    sortedKeys.forEach((key) => {
-      const dateObj = new Date(`${key}T00:00:00`);
-      let label = dateObj.toLocaleDateString("en-US", {
-        weekday: "short",
-        month: "short",
-        day: "numeric",
-        year: "numeric",
+    Array.from(map.keys())
+      .sort((a, b) => b.localeCompare(a))
+      .forEach((key) => {
+        const items = map.get(key)!;
+        const [y, m, d] = key.split("-").map(Number);
+        const dateObj = new Date(Date.UTC(y, (m || 1) - 1, d || 1, 12, 0, 0));
+        let label = dateObj.toLocaleDateString("en-US", {
+          weekday: "short",
+          month: "short",
+          day: "numeric",
+          timeZone: "UTC",
+        });
+        if (hydrated) {
+          const localDateObj = new Date(`${key}T12:00:00`);
+          if (localDateObj.toDateString() === todayStr) label = "Today";
+          else if (localDateObj.toDateString() === yesterdayStr) label = "Yesterday";
+        }
+        groups.push({
+          label,
+          date: key,
+          items,
+          totalMins: items.reduce((s, a) => s + (a.duration || 0), 0),
+        });
       });
-
-      if (dateObj.toDateString() === todayStr) {
-        label = `Today, ${dateObj.toLocaleDateString("en-US", { month: "short", day: "numeric" })}`;
-      } else if (dateObj.toDateString() === yesterdayStr) {
-        label = `Yesterday, ${dateObj.toLocaleDateString("en-US", { month: "short", day: "numeric" })}`;
-      }
-
-      groups.push({
-        label,
-        date: key,
-        items: groupMap.get(key)!,
-      });
-    });
 
     return groups;
-  }, [filteredActivities]);
+  }, [filteredActivities, hydrated]);
 
-  const handleEdit = (activity: ActivityDTO) => {
-    setEditingActivity(activity);
-  };
+  const todayFormatted = useTodayFormatted();
 
-  const handleDelete = (activity: ActivityDTO) => {
-    setDeletingActivity(activity);
-  };
-
-  const handleMutationSuccess = () => {
-    router.refresh();
-  };
+  const handleMutationSuccess = () => router.refresh();
+  const isFiltered =
+    sectionFilter !== "all" || tagFilter !== "all" || searchQuery.trim().length > 0;
 
   return (
-    <div className="space-y-6">
-      {/* Aggregate Stats Summary */}
-      {!hideStats && <ActivityStatsBanner activities={activities} />}
-
-      {/* Control Bar: Search, Section & Tag Filter, How-To Guide, Log Activity Button */}
-      <div className="flex flex-col md:flex-row items-stretch md:items-center justify-between gap-4 pt-1">
-        {/* Search */}
-        <div className="relative flex-1 max-w-md">
-          <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-[var(--muted-foreground)] pointer-events-none" />
-          <input
-            type="text"
-            placeholder="Search activities or tags..."
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            className="w-full rounded-xl bg-[var(--input)] border border-[var(--border)] pl-10 pr-4 py-2 text-xs sm:text-sm text-[var(--foreground)] placeholder-[var(--muted-foreground)] focus:outline-none focus:border-[var(--ring)] focus:ring-3 focus:ring-[var(--primary-soft)]"
-          />
-        </div>
-
-        {/* Dropdowns & Log Button */}
-        <div className="flex flex-wrap items-center gap-2.5">
-          {/* Section Filter Dropdown */}
-          {!defaultSectionId && sections.length > 0 && (
-            <select
-              value={sectionFilter}
-              onChange={(e) => setSectionFilter(e.target.value)}
-              className="rounded-xl bg-[var(--input)] border border-[var(--border)] px-3 py-2 text-xs text-[var(--foreground)] focus:outline-none focus:border-[var(--ring)] cursor-pointer"
-            >
-              <option value="all">All Sections</option>
-              <option value="none">General (No Section)</option>
-              {sections.map((s) => (
-                <option key={s.id} value={s.id}>
-                  {s.name}
-                </option>
-              ))}
-            </select>
-          )}
-
-          {/* Tag Filter Dropdown */}
-          {allTags.length > 0 && (
-            <select
-              value={tagFilter}
-              onChange={(e) => setTagFilter(e.target.value)}
-              className="rounded-xl bg-[var(--input)] border border-[var(--border)] px-3 py-2 text-xs text-[var(--foreground)] focus:outline-none focus:border-[var(--ring)] cursor-pointer"
-            >
-              <option value="all">All Tags</option>
-              {allTags.map((tag) => (
-                <option key={tag} value={tag}>
-                  #{tag}
-                </option>
-              ))}
-            </select>
-          )}
-
-          {/* Activity How-To Guide */}
-          <FeatureGuideModal
-            featureName="Activities"
-            title="How Activities & Focus Logging Work"
-            subtitle="Track focused sessions, deep work, and celebrate automated accomplishments."
-            steps={[
-              {
-                title: "Log Manual Focus Sessions",
-                description: "Record deep work blocks, coding sprints, reading, or workout sessions with duration in minutes.",
-                example: "Title: Algorithmic Problem Solving | Duration: 45 mins | Tags: #dsa, #leetcode",
-              },
-              {
-                title: "Automated Task Sync",
-                description: "When you complete a task on your tasks board, Progress Tracker automatically logs an activity entry here!",
-              },
-              {
-                title: "Tag Clouds & Filtering",
-                description: "Use tags like #deepwork, #writing, or #fitness to aggregate your time spent across specific disciplines in analytics.",
-              },
-              {
-                title: "Calendar & Focus Analytics",
-                description: "Every recorded minute flows into your daily focus totals and weekly productivity velocity charts.",
-              },
-            ]}
-            tip="Logging activity duration helps you see exact focus time breakdowns across your 7-day and 30-day analytics charts."
-          />
-
-          {/* Log Activity Button */}
-          <Button
-            onClick={() => setIsLogOpen(true)}
-            size="md"
-            className="gap-2 shrink-0 shadow-xs"
-          >
-            <Plus className="w-4 h-4" />
-            <span>Log Activity</span>
-          </Button>
-        </div>
-      </div>
-
-      {/* Activities Timeline Groups / Empty State */}
-      {filteredActivities.length === 0 ? (
-        <ActivityEmptyState
-          filtered={sectionFilter !== "all" || tagFilter !== "all" || searchQuery.trim().length > 0}
-          onLog={() => setIsLogOpen(true)}
-        />
-      ) : (
-        <div className="space-y-8">
-          {groupedActivities.map((group) => (
-            <div key={group.date} className="space-y-3">
-              {/* Day Header Marker */}
-              <div className="flex items-center gap-3">
-                <div className="flex items-center gap-1.5 px-3 py-1 rounded-xl bg-[var(--surface)] border border-[var(--border)] text-xs font-bold text-[var(--foreground)] shadow-xs">
-                  <Calendar className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
-                  <span>{group.label}</span>
-                </div>
-                <div className="h-[1px] flex-1 bg-[var(--border-subtle)]" />
-                <span className="text-[11px] font-medium text-[var(--muted-foreground)]">
-                  {group.items.length} {group.items.length === 1 ? "entry" : "entries"}
-                </span>
-              </div>
-
-              {/* Day Activities Grid */}
-              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-                {group.items.map((act) => (
-                  <ActivityCard
-                    key={act.id}
-                    activity={act}
-                    onEdit={handleEdit}
-                    onDelete={handleDelete}
-                  />
-                ))}
-              </div>
+    <div className="space-y-5 max-[760px]:space-y-3.5">
+      {!hideStats && !defaultSectionId && (
+        <PageHeader
+          title="Activity"
+          subtitle={todayFormatted}
+          primaryLabel="Log time"
+          onPrimary={() => setIsLogOpen(true)}
+          secondaryActions={
+            <div className="hidden min-[761px]:block">
+              <FeatureGuideModal
+                featureName="Activities"
+                title="How Activity Logging Works"
+                subtitle="Track focus sessions and see automatic logs from tasks and habits."
+                steps={[
+                  {
+                    title: "Manual Focus Logs",
+                    description: "Record deep work blocks, reading, or workouts with duration in minutes.",
+                    example: "Focus session · 45m · #focus",
+                  },
+                  {
+                    title: "Automatic Sync",
+                    description: "Completed tasks and checked habits appear here automatically without duplicate entries.",
+                  },
+                  {
+                    title: "Tags & Sections",
+                    description: "Organize logs by section or tag to filter your timeline and power analytics.",
+                  },
+                ]}
+                tip="Editing the timeline does not alter task or habit checkmarks."
+              />
             </div>
-          ))}
+          }
+        />
+      )}
+
+      {/* Slim 3-Column Summary Strip */}
+      {!hideStats && (
+        <div className="grid grid-cols-3 border border-[var(--border)] bg-[var(--surface)] rounded-[16px] overflow-hidden shadow-[var(--shadow-card)]">
+          <div className="flex items-center gap-3 px-[22px] py-[18px] text-[14px] text-[var(--muted-foreground)] max-[760px]:flex-col max-[760px]:gap-[3px] max-[760px]:py-3.5 max-[760px]:px-2 max-[760px]:text-[12px]">
+            <NotebookPen className="w-5 h-5 text-[var(--secondary)] shrink-0 max-[760px]:hidden" />
+            <span className="truncate">Entries</span>
+            <b className="ml-auto text-[19px] font-bold text-[var(--foreground)] tabular-nums max-[760px]:ml-0 max-[760px]:text-[17px]">
+              {activities.length}
+            </b>
+          </div>
+
+          <div className="flex items-center gap-3 px-[22px] py-[18px] text-[14px] text-[var(--muted-foreground)] border-l border-[var(--border)] max-[760px]:flex-col max-[760px]:gap-[3px] max-[760px]:py-3.5 max-[760px]:px-2 max-[760px]:text-[12px]">
+            <Timer className="w-5 h-5 text-[var(--secondary)] shrink-0 max-[760px]:hidden" />
+            <span className="truncate">Logged today</span>
+            <b className="ml-auto text-[19px] font-bold text-[var(--foreground)] tabular-nums max-[760px]:ml-0 max-[760px]:text-[17px]">
+              {formatMinutes(todayMinutes)}
+            </b>
+          </div>
+
+          <div className="flex items-center gap-3 px-[22px] py-[18px] text-[14px] text-[var(--muted-foreground)] border-l border-[var(--border)] max-[760px]:flex-col max-[760px]:gap-[3px] max-[760px]:py-3.5 max-[760px]:px-2 max-[760px]:text-[12px]">
+            <CircleCheck className="w-5 h-5 text-[var(--secondary)] shrink-0 max-[760px]:hidden" />
+            <span className="truncate">Total logged</span>
+            <b className="ml-auto text-[19px] font-bold text-[var(--foreground)] tabular-nums max-[760px]:ml-0 max-[760px]:text-[17px]">
+              {formatMinutes(totalMinutes)}
+            </b>
+          </div>
         </div>
       )}
 
-      {/* Log Activity Modal */}
+      {/* Main Activity Log Panel */}
+      <section className="bg-[var(--surface)] border border-[var(--border)] rounded-[20px] p-[20px_22px] shadow-[var(--shadow-card)] max-[760px]:rounded-[16px] max-[760px]:p-3.5 space-y-4">
+        <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
+          <div>
+            <h2 className="text-[19px] font-bold tracking-[-0.04em] text-[var(--foreground)] max-[760px]:text-[17px]">
+              Activity log
+            </h2>
+            <p className="text-[13px] text-[var(--muted-foreground)] mt-0.5 tabular-nums">
+              {filteredActivities.length} {filteredActivities.length === 1 ? "entry" : "entries"} &middot;{" "}
+              {formatMinutes(filteredActivities.reduce((n, a) => n + (a.duration || 0), 0))}
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="relative flex-1 sm:flex-initial min-w-[160px]">
+              <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-[var(--muted-foreground)] pointer-events-none" />
+              <input
+                type="search"
+                aria-label="Search activities"
+                placeholder="Search or filter…"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                className="w-full rounded-[9px] bg-[var(--input)] border border-[var(--border)] pl-9 pr-3 min-h-[38px] text-[14px] text-[var(--foreground)] placeholder:text-[var(--muted-foreground)] focus:outline-none focus:border-[var(--ring)]"
+              />
+            </div>
+
+            {!defaultSectionId && sections.length > 0 && (
+              <select
+                aria-label="Filter by section"
+                value={sectionFilter}
+                onChange={(e) => setSectionFilter(e.target.value)}
+                className="rounded-[9px] bg-[var(--input)] border border-[var(--border)] px-3 min-h-[38px] text-[14px] text-[var(--foreground)] focus:outline-none focus:border-[var(--ring)] cursor-pointer"
+              >
+                <option value="all">All sections</option>
+                <option value="none">Unassigned</option>
+                {sections.map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {s.name}
+                  </option>
+                ))}
+              </select>
+            )}
+
+            {allTags.length > 0 && (
+              <select
+                aria-label="Filter by tag"
+                value={tagFilter}
+                onChange={(e) => setTagFilter(e.target.value)}
+                className="rounded-[9px] bg-[var(--input)] border border-[var(--border)] px-3 min-h-[38px] text-[14px] text-[var(--foreground)] focus:outline-none focus:border-[var(--ring)] cursor-pointer"
+              >
+                <option value="all">All tags</option>
+                {allTags.map((tag) => (
+                  <option key={tag} value={tag}>
+                    #{tag}
+                  </option>
+                ))}
+              </select>
+            )}
+
+            {(hideStats || defaultSectionId) && (
+              <button
+                type="button"
+                onClick={() => setIsLogOpen(true)}
+                className="inline-flex items-center gap-1.5 rounded-[9px] border border-[var(--border)] bg-[var(--surface)] hover:bg-[var(--surface-sub)] text-[var(--foreground)] font-semibold text-[13px] px-3 min-h-[38px] transition-colors cursor-pointer"
+              >
+                <Plus className="w-4 h-4" />
+                <span>Log time</span>
+              </button>
+            )}
+          </div>
+        </div>
+
+        {filteredActivities.length === 0 ? (
+          <div className="border-t border-[var(--border)] pt-2">
+            <ActivityEmptyState filtered={isFiltered} onLog={() => setIsLogOpen(true)} />
+          </div>
+        ) : (
+          <div className="space-y-4">
+            {groupedActivities.map((group) => (
+              <div key={group.date}>
+                <div className="flex items-center justify-between gap-2 pb-1.5 pt-1 text-[12px] font-bold uppercase tracking-[0.06em] text-[var(--muted-foreground)]">
+                  <span>{group.label}</span>
+                  {group.totalMins > 0 && (
+                    <span className="tabular-nums font-medium">{formatMinutes(group.totalMins)}</span>
+                  )}
+                </div>
+
+                <div>
+                  {group.items.map((act) => {
+                    const hasDuration = typeof act.duration === "number" && act.duration > 0;
+
+                    return (
+                      <div
+                        key={act.id}
+                        className="flex items-center gap-3.5 max-[760px]:gap-2 py-3.5 border-t border-[var(--border)]"
+                      >
+                        {hasDuration ? (
+                          <Timer className="w-[19px] h-[19px] text-[var(--secondary)] shrink-0" />
+                        ) : (
+                          <CircleCheck className="w-[19px] h-[19px] text-[var(--secondary)] shrink-0" />
+                        )}
+
+                        <div className="flex-1 min-w-0">
+                          <span className="block text-[15px] max-[760px]:text-[14px] text-[var(--foreground)] break-words">
+                            {act.title}
+                          </span>
+                          <small className="block text-[12px] text-[var(--muted-foreground)] mt-0.5 break-words">
+                            <LocalTime iso={act.occurredAt} />
+                            {act.section ? ` · ${act.section.name}` : ""}
+                            {act.tags?.length ? ` · ${act.tags.map((t) => `#${t}`).join(" ")}` : ""}
+                          </small>
+                        </div>
+
+                        {hasDuration && (
+                          <small className="text-[14px] font-semibold text-[var(--foreground)] tabular-nums whitespace-nowrap shrink-0">
+                            {formatMinutes(act.duration!)}
+                          </small>
+                        )}
+
+                        <div className="flex items-center gap-0.5 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => setEditingActivity(act)}
+                            aria-label={`Edit ${act.title}`}
+                            title={`Edit ${act.title}`}
+                            className="w-9 h-9 rounded-[9px] grid place-items-center text-[var(--muted-foreground)] hover:bg-[var(--surface-sub)] hover:text-[var(--foreground)] transition-colors cursor-pointer"
+                          >
+                            <Pencil className="w-4 h-4" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setDeletingActivity(act)}
+                            aria-label={`Delete ${act.title}`}
+                            title={`Delete ${act.title}`}
+                            className="w-9 h-9 rounded-[9px] grid place-items-center text-[var(--muted-foreground)] hover:bg-[var(--danger-soft)] hover:text-[var(--danger)] transition-colors cursor-pointer"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </section>
+
       <ActivityModal
         isOpen={isLogOpen}
         onClose={() => setIsLogOpen(false)}
@@ -273,12 +364,14 @@ export function ActivityTimeline({
         defaultSectionId={defaultSectionId}
         onSuccess={(savedActivity) => {
           setIsLogOpen(false);
-          setActivities((prev) => [savedActivity, ...prev.filter((a) => a.id !== savedActivity.id)]);
+          setActivities((prev) => [
+            savedActivity,
+            ...prev.filter((a) => a.id !== savedActivity.id),
+          ]);
           handleMutationSuccess();
         }}
       />
 
-      {/* Edit Activity Modal */}
       <ActivityModal
         isOpen={!!editingActivity}
         onClose={() => setEditingActivity(null)}
@@ -286,12 +379,13 @@ export function ActivityTimeline({
         sections={sections}
         onSuccess={(savedActivity) => {
           setEditingActivity(null);
-          setActivities((prev) => prev.map((a) => (a.id === savedActivity.id ? savedActivity : a)));
+          setActivities((prev) =>
+            prev.map((a) => (a.id === savedActivity.id ? savedActivity : a))
+          );
           handleMutationSuccess();
         }}
       />
 
-      {/* Delete Confirmation Dialog */}
       <DeleteActivityDialog
         isOpen={!!deletingActivity}
         activity={deletingActivity}

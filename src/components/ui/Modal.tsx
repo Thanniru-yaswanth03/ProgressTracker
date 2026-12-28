@@ -82,7 +82,7 @@ export function Modal({
   };
 
   const modalContent = (
-    <div className="fixed inset-0 z-[999] flex items-center justify-center p-4 sm:p-6 overflow-y-auto">
+    <div className="fixed inset-0 z-[999] flex items-center justify-center p-4 sm:p-6 overflow-y-auto max-[760px]:items-end max-[760px]:p-0">
       {/* Clean Subtle Backdrop (no destructive blur or dark distortion) */}
       <div
         className="fixed inset-0 bg-black/50 dark:bg-black/70 transition-opacity animate-enter-fade"
@@ -100,7 +100,7 @@ export function Modal({
         aria-labelledby="modal-title"
         aria-describedby={description ? "modal-description" : undefined}
         className={cn(
-          "relative w-full rounded-2xl bg-[var(--surface-elevated)] border border-[var(--border)] p-5 sm:p-6 shadow-[var(--shadow-dropdown)] z-10 animate-modal-in transition-all my-auto max-h-[90vh] flex flex-col",
+          "relative w-full rounded-[20px] bg-[var(--surface-elevated)] border border-[var(--border)] p-5 sm:p-6 shadow-[var(--shadow-dropdown)] z-10 animate-modal-in transition-all my-auto max-h-[90dvh] flex flex-col max-[760px]:my-0 max-[760px]:max-w-full max-[760px]:rounded-t-[20px] max-[760px]:rounded-b-none max-[760px]:border-b-0 max-[760px]:max-h-[86dvh] max-[760px]:p-5 max-[760px]:pb-[calc(22px+env(safe-area-inset-bottom))]",
           maxWidthClasses[maxWidth]
         )}
       >

@@ -47,26 +47,34 @@ export function TaskModal({
   const [fieldErrors, setFieldErrors] = React.useState<Record<string, string[]>>({});
   const [isLoading, setIsLoading] = React.useState(false);
 
+  const initializedForRef = React.useRef<string | null>(null);
+
   React.useEffect(() => {
-    if (isOpen) {
-      if (task) {
-        setTitle(task.title);
-        setDescription(task.description || "");
-        setSectionId(task.sectionId || "");
-        setPriority(task.priority || "medium");
-        setDueDate(
-          task.dueDate ? new Date(task.dueDate).toISOString().split("T")[0] : ""
-        );
-      } else {
-        setTitle("");
-        setDescription("");
-        setSectionId(defaultSectionId || (sections[0]?.id || ""));
-        setPriority("medium");
-        setDueDate("");
-      }
-      setError(null);
-      setFieldErrors({});
+    if (!isOpen) {
+      initializedForRef.current = null;
+      return;
     }
+    const key = task ? `edit:${task.id}` : `create:${defaultSectionId || ""}`;
+    if (initializedForRef.current === key) return;
+    initializedForRef.current = key;
+
+    if (task) {
+      setTitle(task.title);
+      setDescription(task.description || "");
+      setSectionId(task.sectionId || "");
+      setPriority(task.priority || "medium");
+      setDueDate(
+        task.dueDate ? new Date(task.dueDate).toISOString().split("T")[0] : ""
+      );
+    } else {
+      setTitle("");
+      setDescription("");
+      setSectionId(defaultSectionId || sections[0]?.id || "");
+      setPriority("medium");
+      setDueDate("");
+    }
+    setError(null);
+    setFieldErrors({});
   }, [isOpen, task, defaultSectionId, sections]);
 
   const handleSubmit = async (e: React.FormEvent) => {

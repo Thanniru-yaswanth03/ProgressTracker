@@ -316,7 +316,7 @@ You are embedded directly inside the user's personal ProgressTracker application
 TODAY'S DATE: ${userContext.currentDate} (${userContext.dayOfWeek})
 
 AUTHENTICATED USER'S LIVE DATA CONTEXT:
-${JSON.stringify(userContext, null, 2)}
+${JSON.stringify(userContext)}
 
 CORE PRINCIPLES & RULES:
 1. GROUNDING & HONESTY:
@@ -374,43 +374,57 @@ Return ONLY raw JSON. No markdown backticks wrapping the whole JSON response if 
         ? DEFAULT_MODEL
         : configuredModel;
 
+    // Keep fallback chain concise so users never wait through 6 serial timeouts
     const candidateModels = Array.from(
       new Set([
         normalizedConfigured,
         DEFAULT_MODEL,
-        "openrouter/free",
         "google/gemma-4-26b-a4b-it:free",
-        "qwen/qwen3.8-27b:free",
-        "nex-agi/nex-n2.5-mini:free",
-        "z-ai/glm-5.2:free",
       ])
-    );
+    ).slice(0, 3);
 
+    const requestStart = Date.now();
+    const OVERALL_BUDGET_MS = 18000;
+    const PER_MODEL_TIMEOUT_MS = 8500;
     let lastError: unknown = null;
 
     for (let i = 0; i < candidateModels.length; i++) {
+      const elapsed = Date.now() - requestStart;
+      const remainingBudget = OVERALL_BUDGET_MS - elapsed;
+      if (remainingBudget < 1500) {
+        lastError = new AppError(
+          "The AI model is taking longer than usual. Please try again in a moment.",
+          504
+        );
+        break;
+      }
+
       const currentModel = candidateModels[i];
       const hasFallback = i < candidateModels.length - 1;
+      const attemptTimeoutMs = Math.min(PER_MODEL_TIMEOUT_MS, remainingBudget);
 
       // 3. Format messages payload for OpenRouter
-      const chatPayload = {
+      const chatPayload: Record<string, unknown> = {
         model: currentModel,
-        max_tokens: 2048,
+        max_tokens: 900,
         messages: [
           { role: "system", content: systemPrompt },
-          ...messages.map((m) => ({
+          ...messages.slice(-8).map((m) => ({
             role: m.role === "assistant" ? "assistant" : "user",
-            content: m.content.slice(0, 3000), // sanitize max length
+            content: m.content.slice(0, 2000), // sanitize max length
           })),
         ],
         temperature: 0.2,
-        response_format: { type: "json_object" },
       };
+      // Some free fallback models stall or reject strict response_format
+      if (i === 0) {
+        chatPayload.response_format = { type: "json_object" };
+      }
 
-      // 4. Execute server-side fetch with timeout
+      // 4. Execute server-side fetch with bounded timeout
       try {
         const controller = new AbortController();
-        const timeoutId = setTimeout(() => controller.abort(), 15000);
+        const timeoutId = setTimeout(() => controller.abort(), attemptTimeoutMs);
 
         const response = await fetch(OPENROUTER_ENDPOINT, {
           method: "POST",

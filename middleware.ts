@@ -17,13 +17,14 @@ export default auth((req) => {
     pathname.startsWith("/activities") ||
     pathname.startsWith("/goals") ||
     pathname.startsWith("/history") ||
-    pathname.startsWith("/analytics");
+    pathname.startsWith("/analytics") ||
+    pathname.startsWith("/extension");
 
   const isAuthPage = pathname.startsWith("/login") || pathname.startsWith("/register");
 
   if (isProtected && !isLoggedIn) {
     const loginUrl = new URL("/login", req.nextUrl.origin);
-    loginUrl.searchParams.set("callbackUrl", req.nextUrl.pathname);
+    loginUrl.searchParams.set("callbackUrl", req.nextUrl.pathname + req.nextUrl.search);
     return NextResponse.redirect(loginUrl);
   }
 

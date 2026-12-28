@@ -3,7 +3,8 @@ import { redirect } from "next/navigation";
 import { getCurrentUser } from "@/server/auth/session";
 import { RegisterForm } from "@/components/auth/RegisterForm";
 import { Card, CardHeader, CardTitle, CardDescription } from "@/components/ui/Card";
-import { Activity, Sparkles } from "lucide-react";
+import { BrandMark } from "@/components/navigation/BrandMark";
+import { Sparkles } from "lucide-react";
 
 export const metadata = {
   title: "Create Account — Progress Tracker",
@@ -21,8 +22,8 @@ export default async function RegisterPage() {
       <div className="w-full max-w-md space-y-6">
         {/* Brand Header */}
         <div className="text-center space-y-2">
-          <div className="inline-flex items-center justify-center w-12 h-12 rounded-2xl bg-[var(--primary)] text-white shadow-md mb-2">
-            <Activity className="w-6 h-6 text-white stroke-[2.5]" />
+          <div className="inline-flex items-center justify-center mb-2">
+            <BrandMark size={48} />
           </div>
           <h1 className="text-2xl font-extrabold tracking-tight text-[var(--foreground)]">
             Progress<span className="text-[var(--primary)]">Tracker</span>

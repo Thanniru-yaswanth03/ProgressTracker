@@ -2,20 +2,9 @@
 
 import * as React from "react";
 import { TaskDTO } from "@/types";
-import { Card } from "@/components/ui/Card";
-import { Badge } from "@/components/ui/Badge";
 import { toggleTaskAction } from "@/server/actions/task.actions";
-import {
-  Calendar,
-  Check,
-  Clock,
-  Edit2,
-  Flag,
-  Folder,
-  Trash2,
-} from "lucide-react";
+import { Check, Pencil, Trash2 } from "lucide-react";
 import { cn } from "@/lib/utils";
-
 import { useToast } from "@/components/providers/ToastProvider";
 
 export interface TaskCardProps {
@@ -24,6 +13,13 @@ export interface TaskCardProps {
   onDelete: (task: TaskDTO) => void;
   onToggleSuccess?: (updatedTask: TaskDTO) => void;
 }
+
+const PRIORITY_LABEL: Record<string, string> = {
+  low: "Low",
+  medium: "Medium",
+  high: "High",
+  urgent: "Urgent",
+};
 
 export function TaskCard({
   task,
@@ -40,8 +36,9 @@ export function TaskCard({
   }, [task.status]);
 
   const handleToggle = async () => {
+    if (isToggling) return;
     const nextState = !isCompleted;
-    setIsCompleted(nextState); // Optimistic UI
+    setIsCompleted(nextState);
     setIsToggling(true);
 
     try {
@@ -50,173 +47,145 @@ export function TaskCard({
         nextState ? "completed" : "pending"
       );
       if (!res.success) {
-        setIsCompleted(!nextState); // Rollback on failure
-        toast.error("Failed to update task status", res.error || "Please try again.");
+        setIsCompleted(!nextState);
+        toast.error("Failed to update task", res.error || "Please try again.");
       } else {
-        if (nextState) {
-          toast.success("Task completed! 🎉", `"${task.title}" recorded to your activity timeline.`);
-        }
+        toast.success(
+          nextState ? "Task completed" : "Task reopened",
+          `"${task.title}"`
+        );
         if (res.data && onToggleSuccess) {
           onToggleSuccess(res.data);
         }
       }
     } catch {
       setIsCompleted(!nextState);
-      toast.error("Failed to update task status", "An unexpected error occurred.");
+      toast.error("Failed to update task", "An unexpected error occurred.");
     } finally {
       setIsToggling(false);
     }
   };
 
-  // Due date calculations
-  const getDueDateInfo = () => {
+  const getDueText = (): { text: string; isOverdue: boolean } | null => {
     if (!task.dueDate) return null;
-    const due = new Date(task.dueDate);
+    const datePart = task.dueDate.slice(0, 10);
+    const [y, m, d] = datePart.split("-").map(Number);
+    const dueDay = new Date(y, (m || 1) - 1, d || 1);
     const today = new Date();
     today.setHours(0, 0, 0, 0);
-    const dueDay = new Date(due);
-    dueDay.setHours(0, 0, 0, 0);
-
     const diffDays = Math.round((dueDay.getTime() - today.getTime()) / (1000 * 60 * 60 * 24));
-    const formatted = due.toLocaleDateString(undefined, {
-      month: "short",
-      day: "numeric",
-    });
 
-    if (isCompleted) {
-      return { text: `Due ${formatted}`, variant: "neutral" as const, isOverdue: false };
-    }
-
-    if (diffDays < 0) {
-      return {
-        text: `Overdue (${formatted})`,
-        variant: "danger" as const,
-        isOverdue: true,
-      };
-    } else if (diffDays === 0) {
-      return { text: "Due today", variant: "warning" as const, isOverdue: false };
-    } else if (diffDays === 1) {
-      return { text: "Due tomorrow", variant: "primary" as const, isOverdue: false };
-    }
-    return { text: `Due ${formatted}`, variant: "neutral" as const, isOverdue: false };
+    if (isCompleted) return { text: datePart, isOverdue: false };
+    if (diffDays < 0) return { text: `Overdue · ${datePart}`, isOverdue: true };
+    if (diffDays === 0) return { text: "Today", isOverdue: false };
+    if (diffDays === 1) return { text: "Tomorrow", isOverdue: false };
+    return { text: datePart, isOverdue: false };
   };
 
-  const dueInfo = getDueDateInfo();
-
-  const priorityVariants = {
-    low: { label: "Low", className: "bg-[var(--surface-sub)] text-[var(--muted-foreground)] border-[var(--border)]" },
-    medium: { label: "Medium", className: "bg-sky-500/10 text-sky-700 dark:text-sky-400 border-sky-500/25" },
-    high: { label: "High", className: "bg-amber-500/10 text-amber-700 dark:text-amber-400 border-amber-500/25" },
-    urgent: { label: "Urgent", className: "bg-rose-500/10 text-rose-700 dark:text-rose-400 border-rose-500/25" },
-  };
+  const dueInfo = getDueText();
+  const tone = task.section?.color || "#64707b";
 
   return (
-    <Card
+    <div
       className={cn(
-        "group flex flex-col justify-between p-4 transition-all duration-200 relative overflow-hidden",
-        isCompleted && "opacity-60 bg-[var(--surface-sub)]/50"
+        "group flex items-center gap-2.5 min-h-[64px] border-t border-[var(--border)] py-2 max-[760px]:gap-1.5",
+        isCompleted && "opacity-90"
       )}
     >
-      <div className="flex items-start gap-3.5">
-        {/* Custom Animated Checkbox */}
-        <button
-          type="button"
-          onClick={handleToggle}
-          disabled={isToggling}
-          aria-label={isCompleted ? "Mark task as pending" : "Mark task as completed"}
+      <button
+        type="button"
+        onClick={handleToggle}
+        disabled={isToggling}
+        aria-label={isCompleted ? `Reopen ${task.title}` : `Complete ${task.title}`}
+        className="w-9 h-[42px] -ml-[7px] -mr-[2px] max-[760px]:w-10 max-[760px]:h-[44px] grid place-items-center shrink-0 cursor-pointer disabled:opacity-60"
+      >
+        <i
           className={cn(
-            "w-5 h-5 rounded-lg border flex items-center justify-center transition-all cursor-pointer mt-0.5 shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]",
+            "grid place-items-center w-[22px] h-[22px] rounded-[7px] border-[1.75px] transition-all",
             isCompleted
-              ? "bg-emerald-500 border-emerald-400 text-white shadow-xs animate-check-pop"
-              : "border-[var(--border-strong)] hover:border-[var(--primary)] bg-[var(--surface-sub)]"
+              ? "bg-[var(--success-fill)] border-transparent text-white animate-check-pop"
+              : "border-[#b9c1c8] dark:border-[#4c5a57] text-transparent group-hover:border-[var(--success)]"
           )}
         >
-          {isCompleted && <Check className="w-3.5 h-3.5 stroke-[3]" />}
-        </button>
+          <Check className="w-3.5 h-3.5 stroke-[3]" />
+        </i>
+      </button>
 
-        {/* Task Details */}
-        <div className="flex-1 min-w-0">
-          <div className="flex items-start justify-between gap-2">
-            <h4
-              className={cn(
-                "font-semibold text-sm text-[var(--foreground)] transition-all leading-tight",
-                isCompleted && "line-through text-[var(--muted-foreground)] font-normal"
-              )}
-            >
-              {task.title}
-            </h4>
-
-            {/* Quick Actions */}
-            <div className="flex items-center gap-0.5 opacity-70 group-hover:opacity-100 transition-opacity shrink-0">
-              <button
-                type="button"
-                onClick={() => onEdit(task)}
-                className="p-1 rounded-lg text-[var(--muted-foreground)] hover:text-[var(--foreground)] hover:bg-[var(--surface-hover)] transition-colors cursor-pointer"
-                title="Edit task"
-                aria-label={`Edit ${task.title}`}
-              >
-                <Edit2 className="w-3.5 h-3.5" />
-              </button>
-              <button
-                type="button"
-                onClick={() => onDelete(task)}
-                className="p-1 rounded-lg text-[var(--muted-foreground)] hover:text-rose-600 hover:bg-rose-500/10 transition-colors cursor-pointer"
-                title="Delete task"
-                aria-label={`Delete ${task.title}`}
-              >
-                <Trash2 className="w-3.5 h-3.5" />
-              </button>
-            </div>
-          </div>
-
-          {task.description && (
-            <p className="text-xs text-[var(--muted-foreground)] mt-1 line-clamp-2 leading-relaxed">
-              {task.description}
-            </p>
+      <button
+        type="button"
+        onClick={() => onEdit(task)}
+        className="flex-1 min-w-0 text-left py-1 cursor-pointer"
+      >
+        <span
+          className={cn(
+            "block text-[15px] max-[760px]:text-[14px] leading-[1.4] break-words transition-colors",
+            isCompleted
+              ? "text-[var(--dim-foreground)] line-through"
+              : "text-[var(--foreground)] group-hover:text-[var(--primary-text)]"
           )}
-
-          {/* Tags & Badges */}
-          <div className="flex flex-wrap items-center gap-2 mt-3 pt-2 border-t border-[var(--border-subtle)]">
-            {/* Section Tag */}
-            {task.section ? (
-              <span
-                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-medium border"
-                style={{
-                  color: task.section.color || "var(--primary)",
-                  backgroundColor: `${task.section.color || "#ea580c"}15`,
-                  borderColor: `${task.section.color || "#ea580c"}30`,
-                }}
-              >
-                <Folder className="w-2.5 h-2.5" />
-                <span className="truncate max-w-[110px]">{task.section.name}</span>
-              </span>
-            ) : null}
-
-            {/* Priority Badge */}
-            <span
-              className={cn(
-                "inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-semibold border",
-                priorityVariants[task.priority]?.className
-              )}
-            >
-              <Flag className="w-2.5 h-2.5" />
-              <span>{priorityVariants[task.priority]?.label || "Medium"}</span>
-            </span>
-
-            {/* Due Date Badge */}
-            {dueInfo && (
-              <Badge variant={dueInfo.variant} className="text-[10px] gap-1">
-                {dueInfo.isOverdue ? (
-                  <Clock className="w-2.5 h-2.5 text-rose-500" />
-                ) : (
-                  <Calendar className="w-2.5 h-2.5" />
-                )}
-                <span>{dueInfo.text}</span>
-              </Badge>
+        >
+          {task.title}
+        </span>
+        <span className="flex items-center flex-wrap gap-x-1.5 gap-y-0.5 text-[12px] text-[var(--muted-foreground)] mt-[2px]">
+          <span
+            className={cn(
+              task.priority === "urgent" && !isCompleted && "text-[var(--danger)] font-semibold",
+              task.priority === "high" && !isCompleted && "text-[var(--primary-text)] font-medium"
             )}
-          </div>
-        </div>
+          >
+            {PRIORITY_LABEL[task.priority] || "Medium"}
+          </span>
+          {dueInfo && (
+            <>
+              <span>&middot;</span>
+              <span className={cn(dueInfo.isOverdue && "text-[var(--danger)] font-semibold")}>
+                {dueInfo.text}
+              </span>
+            </>
+          )}
+          {task.description && (
+            <>
+              <span className="hidden sm:inline">&middot;</span>
+              <span className="hidden sm:inline truncate max-w-[300px]">
+                {task.description}
+              </span>
+            </>
+          )}
+        </span>
+      </button>
+
+      {task.section && (
+        <span
+          className="hidden sm:inline-flex items-center px-[9px] py-1 rounded-[6px] text-[12px] font-medium max-w-[28%] shrink-0"
+          style={{
+            backgroundColor: `color-mix(in srgb, ${tone} 11%, var(--surface))`,
+            color: `color-mix(in srgb, ${tone} 65%, var(--foreground))`,
+          }}
+        >
+          <span className="truncate">{task.section.name}</span>
+        </span>
+      )}
+
+      <div className="flex items-center gap-0.5 shrink-0">
+        <button
+          type="button"
+          onClick={() => onEdit(task)}
+          aria-label={`Edit ${task.title}`}
+          title={`Edit ${task.title}`}
+          className="w-9 h-9 max-[760px]:w-10 max-[760px]:h-10 rounded-[9px] grid place-items-center text-[var(--muted-foreground)] hover:bg-[var(--surface-sub)] hover:text-[var(--foreground)] transition-colors cursor-pointer"
+        >
+          <Pencil className="w-4 h-4" />
+        </button>
+        <button
+          type="button"
+          onClick={() => onDelete(task)}
+          aria-label={`Delete ${task.title}`}
+          title={`Delete ${task.title}`}
+          className="w-9 h-9 max-[760px]:w-10 max-[760px]:h-10 rounded-[9px] grid place-items-center text-[var(--muted-foreground)] hover:bg-[var(--danger-soft)] hover:text-[var(--danger)] transition-colors cursor-pointer"
+        >
+          <Trash2 className="w-4 h-4" />
+        </button>
       </div>
-    </Card>
+    </div>
   );
 }

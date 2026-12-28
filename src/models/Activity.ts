@@ -5,6 +5,7 @@ export interface IActivityDocument extends Document {
   userId: mongoose.Types.ObjectId;
   type: ActivityType;
   refId?: mongoose.Types.ObjectId | null;
+  focusSessionId?: string | null;
   sectionId?: mongoose.Types.ObjectId | null;
   title: string;
   description?: string;
@@ -34,6 +35,10 @@ const ActivitySchema = new Schema<IActivityDocument>(
       type: Schema.Types.ObjectId,
       default: null,
       index: true,
+    },
+    focusSessionId: {
+      type: String,
+      default: null,
     },
     sectionId: {
       type: Schema.Types.ObjectId,
@@ -82,6 +87,14 @@ ActivitySchema.index({ userId: 1, occurredAt: -1 });
 ActivitySchema.index({ userId: 1, sectionId: 1 });
 ActivitySchema.index({ userId: 1, tags: 1 });
 ActivitySchema.index({ userId: 1, refId: 1, type: 1 });
+// Guarantees at most one Activity log per completed FocusTimer session per user
+ActivitySchema.index(
+  { userId: 1, focusSessionId: 1 },
+  {
+    unique: true,
+    partialFilterExpression: { focusSessionId: { $type: "string" } },
+  }
+);
 
 export const Activity: Model<IActivityDocument> =
   mongoose.models.Activity ||

@@ -1,202 +1,265 @@
 "use client";
 
 import * as React from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { HabitDTO, SectionDTO } from "@/types";
-import { Card } from "@/components/ui/Card";
 import { toggleHabitLogAction } from "@/server/actions/habit.actions";
-import { Check, ChevronRight, Flame, Plus } from "lucide-react";
 import { HabitModal } from "@/components/features/habits/HabitModal";
-import Link from "next/link";
+import { useToast } from "@/components/providers/ToastProvider";
+import { Check, Flame, Plus, Repeat2 } from "lucide-react";
 import { cn } from "@/lib/utils";
 
-import { useToast } from "@/components/providers/ToastProvider";
+function daysText(n: number): string {
+  return n === 1 ? "1 day" : `${n} days`;
+}
 
 export interface TodayHabitsWidgetProps {
   habits: HabitDTO[];
   sections: SectionDTO[];
 }
 
-export function TodayHabitsWidget({ habits: initialHabits, sections }: TodayHabitsWidgetProps) {
+export function TodayHabitsWidget({
+  habits: initialHabits,
+  sections,
+}: TodayHabitsWidgetProps) {
   const router = useRouter();
   const toast = useToast();
+
   const [habits, setHabits] = React.useState<HabitDTO[]>(initialHabits);
-  const [togglingId, setTogglingId] = React.useState<string | null>(null);
+  const [togglingKey, setTogglingKey] = React.useState<string | null>(null);
   const [isCreateOpen, setIsCreateOpen] = React.useState(false);
+  const [editingHabit, setEditingHabit] = React.useState<HabitDTO | null>(null);
 
   React.useEffect(() => {
     setHabits(initialHabits);
   }, [initialHabits]);
 
-  const handleToggleToday = async (habit: HabitDTO) => {
-    if (togglingId) return;
-    setTogglingId(habit.id);
+  const activeHabits = habits.filter((h) => !h.archived);
+  const todayDayOfWeek = new Date().getDay();
+  const scheduledToday = activeHabits.filter(
+    (h) => h.frequency === "daily" || h.targetDays.includes(todayDayOfWeek)
+  );
+  const loggedToday = scheduledToday.filter((h) => h.streak.isCompletedToday).length;
+  const bestStreak = Math.max(
+    0,
+    ...activeHabits.map((h) => h.streak.currentStreak || 0)
+  );
 
-    const nextCompleted = !habit.streak.isCompletedToday;
-    const nextCurrentStreak = nextCompleted
-      ? habit.streak.currentStreak + 1
-      : Math.max(0, habit.streak.currentStreak - 1);
+  // Use the first habit's 7-day headers, or compute fallback 7-day headers when empty
+  const headerDays = React.useMemo(() => {
+    const sample = activeHabits[0]?.weekHistory;
+    if (sample && sample.length === 7) return sample;
+    const now = new Date();
+    return Array.from({ length: 7 }, (_, idx) => {
+      const d = new Date(now);
+      d.setDate(now.getDate() - (6 - idx));
+      return {
+        date: d.toLocaleDateString("sv-SE"),
+        dayLabel: d.toLocaleDateString("en-US", { weekday: "narrow" }),
+        dayNumber: d.getDate(),
+        isToday: idx === 6,
+      };
+    });
+  }, [activeHabits]);
 
-    // Optimistic UI update
+  const handleToggleDay = async (habit: HabitDTO, dateStr: string, isToday: boolean) => {
+    const opKey = `${habit.id}:${dateStr}`;
+    if (togglingKey === opKey) return;
+    setTogglingKey(opKey);
+
+    const targetDay = habit.weekHistory.find((d) => d.date === dateStr);
+    const wasCompleted = Boolean(targetDay?.completed);
+    const nextCompleted = !wasCompleted;
+
+    // Optimistic update
     setHabits((prev) =>
-      prev.map((h) =>
-        h.id === habit.id
-          ? {
-              ...h,
-              streak: {
-                ...h.streak,
-                isCompletedToday: nextCompleted,
-                currentStreak: nextCurrentStreak,
-              },
-            }
-          : h
-      )
+      prev.map((h) => {
+        if (h.id !== habit.id) return h;
+        const nextHistory = h.weekHistory.map((d) =>
+          d.date === dateStr ? { ...d, completed: nextCompleted } : d
+        );
+        return {
+          ...h,
+          weekHistory: nextHistory,
+          streak: {
+            ...h.streak,
+            isCompletedToday: isToday ? nextCompleted : h.streak.isCompletedToday,
+            currentStreak: isToday
+              ? nextCompleted
+                ? h.streak.currentStreak + 1
+                : Math.max(0, h.streak.currentStreak - 1)
+              : h.streak.currentStreak,
+          },
+        };
+      })
     );
 
     try {
-      const res = await toggleHabitLogAction(habit.id);
-      if (!res.success) {
+      const res = await toggleHabitLogAction(habit.id, dateStr);
+      if (!res.success || !res.data) {
         // Rollback
-        setHabits((prev) =>
-          prev.map((h) => (h.id === habit.id ? { ...h, streak: habit.streak } : h))
-        );
+        setHabits((prev) => prev.map((h) => (h.id === habit.id ? habit : h)));
         toast.error("Failed to log habit", res.error || "Please try again.");
       } else {
-        if (nextCompleted) {
-          toast.success("Habit checked in! 🔥", `"${habit.title}" logged for today.`);
-        }
+        setHabits((prev) =>
+          prev.map((h) => (h.id === habit.id ? res.data!.habit : h))
+        );
+        toast.success(
+          res.data.completed ? `${habit.title} checked` : `${habit.title} unchecked`
+        );
         router.refresh();
       }
     } catch {
-      // Rollback
-      setHabits((prev) =>
-        prev.map((h) => (h.id === habit.id ? { ...h, streak: habit.streak } : h))
-      );
+      setHabits((prev) => prev.map((h) => (h.id === habit.id ? habit : h)));
       toast.error("Failed to log habit", "An unexpected error occurred.");
     } finally {
-      setTogglingId(null);
+      setTogglingKey(null);
     }
   };
 
   return (
-    <Card className="p-5 flex flex-col justify-between space-y-4">
+    <section
+      aria-label="Habits"
+      className="pt-workspace-habits flex flex-col min-w-0 bg-[var(--surface)] border border-[var(--border)] rounded-[20px] p-[20px_22px] shadow-[var(--shadow-card)] max-[1240px]:p-4 max-[760px]:rounded-[16px] max-[760px]:p-3.5"
+    >
       {/* Header */}
-      <div className="flex items-center justify-between border-b border-[var(--border-subtle)] pb-3">
-        <div className="flex items-center gap-2">
-          <div className="w-7 h-7 rounded-lg bg-amber-500/10 border border-amber-500/20 flex items-center justify-center text-amber-600 dark:text-amber-400">
-            <Flame className="w-4 h-4" />
-          </div>
-          <div>
-            <h3 className="text-sm font-bold text-[var(--foreground)] tracking-tight">
-              Habit Streaks
-            </h3>
-            <span className="text-[11px] text-[var(--muted-foreground)]">
-              {habits.filter((h) => h.streak.isCompletedToday).length} of {habits.length} checked today
-            </span>
-          </div>
-        </div>
+      <div className="flex items-center justify-between gap-2 min-h-[36px]">
+        <h2 className="flex items-center gap-[9px] text-[19px] font-bold tracking-[-0.04em] text-[var(--foreground)] max-[760px]:text-[17px] max-[360px]:text-[15px]">
+          <span>Habits</span>
+          <span className="text-[13px] font-normal text-[var(--muted-foreground)] bg-[var(--surface-sub)] rounded-[8px] px-[7px] py-[3px] tracking-[-0.01em] tabular-nums max-[360px]:text-[12px] max-[360px]:px-1.5">
+            {loggedToday}/{scheduledToday.length} today
+          </span>
+        </h2>
 
-        <div className="flex items-center gap-1.5">
-          <button
-            type="button"
-            onClick={() => setIsCreateOpen(true)}
-            className="p-1.5 rounded-lg text-[var(--muted-foreground)] hover:text-[var(--foreground)] hover:bg-[var(--surface-hover)] transition-colors cursor-pointer"
-            title="Add habit"
-          >
-            <Plus className="w-4 h-4" />
-          </button>
-          <Link
-            href="/habits"
-            className="text-xs text-[var(--primary)] hover:underline font-semibold flex items-center gap-0.5 transition-colors"
-          >
-            <span>View All</span>
-            <ChevronRight className="w-3.5 h-3.5" />
-          </Link>
-        </div>
+        <button
+          type="button"
+          onClick={() => setIsCreateOpen(true)}
+          aria-label="Add habit"
+          title="Add habit"
+          className="w-9 h-[34px] max-[760px]:w-[42px] max-[760px]:h-[38px] rounded-[10px] bg-[var(--surface-sub)] hover:bg-[var(--surface-hover)] text-[var(--muted-foreground)] hover:text-[var(--foreground)] grid place-items-center transition-colors cursor-pointer"
+        >
+          <Plus className="w-[19px] h-[19px]" />
+        </button>
       </div>
 
-      {/* Habit List */}
-      <div className="space-y-2 flex-1 min-h-[160px]">
-        {habits.length === 0 ? (
-          <div className="flex flex-col items-center justify-center h-full py-8 text-center text-[var(--muted-foreground)]">
-            <Flame className="w-8 h-8 opacity-30 mb-2" />
-            <p className="text-xs">No active habits yet. Build your first routine! ⚡</p>
-          </div>
-        ) : (
-          habits.slice(0, 5).map((habit) => {
-            const isDoneToday = habit.streak.isCompletedToday;
-            const isToggling = togglingId === habit.id;
-
-            return (
-              <div
-                key={habit.id}
+      {/* 7-day Habit Matrix */}
+      {activeHabits.length === 0 ? (
+        <p className="py-6 mt-3 border-t border-[var(--border)] text-[15px] text-[var(--muted-foreground)] leading-relaxed">
+          Add your first habit to start tracking.
+        </p>
+      ) : (
+        <div className="pt-week-grid mt-3 mb-[18px] pt-[18px] border-t border-[var(--border)] max-[760px]:my-2.5 max-[760px]:pt-2.5">
+          {/* Column Headers */}
+          <span className="text-[13px] max-[760px]:text-[12px] text-[var(--muted-foreground)]">
+            Last 7 days
+          </span>
+          {headerDays.map((day) => (
+            <small
+              key={day.date}
+              className={cn(
+                "text-center text-[12px] leading-[1.4] mb-1.5",
+                day.isToday
+                  ? "text-[var(--primary-text)] font-bold"
+                  : "text-[var(--muted-foreground)]"
+              )}
+            >
+              <span className="block">{day.dayLabel.slice(0, 1)}</span>
+              <b
                 className={cn(
-                  "flex items-center justify-between gap-3 p-2.5 rounded-xl border transition-all",
-                  isDoneToday
-                    ? "bg-amber-500/10 border-amber-500/25 text-[var(--foreground)]"
-                    : "bg-[var(--surface)] border-[var(--border)] hover:border-[var(--border-strong)] shadow-xs"
+                  "block mt-1 text-[14px] tabular-nums",
+                  day.isToday
+                    ? "text-[var(--primary-text)]"
+                    : "text-[var(--foreground)]"
                 )}
               >
-                <div className="flex items-center gap-2.5 min-w-0 flex-1">
-                  <button
-                    type="button"
-                    onClick={() => handleToggleToday(habit)}
-                    disabled={isToggling}
-                    className={cn(
-                      "w-5 h-5 rounded-lg border flex items-center justify-center shrink-0 transition-all cursor-pointer",
-                      isDoneToday
-                        ? "bg-amber-500 border-amber-400 text-white font-bold animate-check-pop shadow-xs"
-                        : "border-[var(--border-strong)] hover:border-amber-400 bg-[var(--surface-sub)]"
-                    )}
-                    title={isDoneToday ? "Uncheck today" : "Check in today"}
-                  >
-                    {isDoneToday && <Check className="w-3.5 h-3.5 stroke-[3]" />}
-                  </button>
+                {day.dayNumber}
+              </b>
+            </small>
+          ))}
 
-                  <div className="min-w-0 flex-1">
-                    <div className="text-xs font-semibold truncate text-[var(--foreground)]">
-                      {habit.title}
-                    </div>
+          {/* Habit Rows */}
+          {activeHabits.map((habit) => (
+            <React.Fragment key={habit.id}>
+              <button
+                type="button"
+                onClick={() => setEditingHabit(habit)}
+                title={`Edit ${habit.title}`}
+                className="flex items-center justify-start gap-2 text-left text-[14px] max-[360px]:text-[13px] font-semibold leading-[1.2] min-h-[58px] max-[760px]:min-h-[44px] break-words text-[var(--foreground)] hover:text-[var(--primary-text)] transition-colors cursor-pointer"
+              >
+                <Repeat2 className="w-4 h-4 text-[var(--secondary)] shrink-0 max-[1030px]:hidden" />
+                <span className="truncate">{habit.title}</span>
+              </button>
 
-                    {habit.section && (
-                      <span
-                        className="text-[10px] font-medium"
-                        style={{ color: habit.section.color || "var(--primary)" }}
-                      >
-                        {habit.section.name}
-                      </span>
-                    )}
-                  </div>
-                </div>
-
-                {/* Streak Badge */}
-                <div className="flex items-center gap-1.5 shrink-0">
-                  <div
-                    className={cn(
-                      "inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[10px] font-bold border",
-                      habit.streak.currentStreak > 0
-                        ? "bg-amber-500/15 border-amber-500/30 text-amber-700 dark:text-amber-400"
-                        : "bg-[var(--surface-sub)] border-[var(--border)] text-[var(--muted-foreground)]"
-                    )}
-                  >
-                    <Flame className="w-3 h-3" />
-                    <span>{habit.streak.currentStreak}d</span>
-                  </div>
-
-                  {habit.streak.longestStreak > 0 && (
+              {habit.weekHistory.map((day) => {
+                const isRest = !day.isTargetDay && !day.completed;
+                if (isRest) {
+                  return (
                     <span
-                      className="text-[10px] text-[var(--muted-foreground)] hidden sm:inline font-mono"
-                      title={`Best record: ${habit.streak.longestStreak} days`}
+                      key={day.date}
+                      title="Rest day"
+                      className="text-center opacity-35 text-[var(--muted-foreground)] select-none"
                     >
-                      🏆 {habit.streak.longestStreak}d
+                      &ndash;
                     </span>
-                  )}
-                </div>
-              </div>
-            );
-          })
-        )}
-      </div>
+                  );
+                }
+
+                const opKey = `${habit.id}:${day.date}`;
+                const busy = togglingKey === opKey;
+
+                return (
+                  <button
+                    key={day.date}
+                    type="button"
+                    disabled={busy}
+                    onClick={() => handleToggleDay(habit, day.date, day.isToday)}
+                    aria-label={`${day.completed ? "Uncheck" : "Check"} ${habit.title} · ${
+                      day.isToday ? "Today" : day.date
+                    }`}
+                    className="w-full h-[49px] max-[760px]:h-[43px] grid place-items-center cursor-pointer disabled:opacity-60 group"
+                  >
+                    <span
+                      className={cn(
+                        "grid place-items-center w-[min(100%,35px)] max-[1240px]:w-[min(100%,32px)] max-[760px]:w-[min(100%,32px)] aspect-square rounded-[9px] max-[1240px]:rounded-[7px] transition-all",
+                        day.completed
+                          ? "bg-[var(--success-fill)] text-white"
+                          : day.isToday
+                          ? "border-[1.5px] border-dashed border-[var(--primary-bright)] bg-[var(--primary-soft)] text-transparent"
+                          : "bg-[var(--surface-sub)] text-transparent",
+                        "group-hover:shadow-[0_0_0_2px_var(--dim-foreground)]"
+                      )}
+                    >
+                      <Check className="w-[15px] h-[15px] stroke-[2.5]" />
+                    </span>
+                  </button>
+                );
+              })}
+            </React.Fragment>
+          ))}
+        </div>
+      )}
+
+      {/* Footer */}
+      {activeHabits.length > 0 && (
+        <div className="mt-auto pt-4 min-h-[38px] max-[760px]:min-h-0 border-t border-[var(--border)] flex items-center justify-between gap-2 text-[14px] text-[var(--muted-foreground)]">
+          <div className="flex items-center gap-2 min-w-0">
+            <Flame className="w-[18px] h-[18px] text-[var(--primary-bright)] shrink-0" />
+            <span className="truncate">
+              <b className="text-[var(--foreground)] font-bold">
+                {daysText(bestStreak)}
+              </b>{" "}
+              best current streak
+            </span>
+          </div>
+          <Link
+            href="/habits"
+            className="text-[14px] text-[var(--muted-foreground)] hover:text-[var(--foreground)] transition-colors shrink-0"
+          >
+            Details
+          </Link>
+        </div>
+      )}
 
       <HabitModal
         isOpen={isCreateOpen}
@@ -204,6 +267,14 @@ export function TodayHabitsWidget({ habits: initialHabits, sections }: TodayHabi
         sections={sections}
         onSuccess={() => router.refresh()}
       />
-    </Card>
+
+      <HabitModal
+        isOpen={!!editingHabit}
+        onClose={() => setEditingHabit(null)}
+        habit={editingHabit}
+        sections={sections}
+        onSuccess={() => router.refresh()}
+      />
+    </section>
   );
 }

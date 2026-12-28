@@ -50,24 +50,32 @@ export function HabitModal({
   const [fieldErrors, setFieldErrors] = React.useState<Record<string, string[]>>({});
   const [isLoading, setIsLoading] = React.useState(false);
 
+  const initializedForRef = React.useRef<string | null>(null);
+
   React.useEffect(() => {
-    if (isOpen) {
-      if (habit) {
-        setTitle(habit.title);
-        setDescription(habit.description || "");
-        setSectionId(habit.sectionId || "");
-        setFrequency(habit.frequency);
-        setTargetDays(habit.targetDays || [0, 1, 2, 3, 4, 5, 6]);
-      } else {
-        setTitle("");
-        setDescription("");
-        setSectionId(defaultSectionId || (sections[0]?.id || ""));
-        setFrequency("daily");
-        setTargetDays([0, 1, 2, 3, 4, 5, 6]);
-      }
-      setError(null);
-      setFieldErrors({});
+    if (!isOpen) {
+      initializedForRef.current = null;
+      return;
     }
+    const key = habit ? `edit:${habit.id}` : `create:${defaultSectionId || ""}`;
+    if (initializedForRef.current === key) return;
+    initializedForRef.current = key;
+
+    if (habit) {
+      setTitle(habit.title);
+      setDescription(habit.description || "");
+      setSectionId(habit.sectionId || "");
+      setFrequency(habit.frequency);
+      setTargetDays(habit.targetDays || [0, 1, 2, 3, 4, 5, 6]);
+    } else {
+      setTitle("");
+      setDescription("");
+      setSectionId(defaultSectionId || sections[0]?.id || "");
+      setFrequency("daily");
+      setTargetDays([0, 1, 2, 3, 4, 5, 6]);
+    }
+    setError(null);
+    setFieldErrors({});
   }, [isOpen, habit, defaultSectionId, sections]);
 
   const handleToggleDay = (day: number) => {

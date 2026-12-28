@@ -1,26 +1,23 @@
 "use client";
 
 import * as React from "react";
+import { createPortal } from "react-dom";
 import {
   Sparkles,
   X,
   Send,
-  Loader2,
+  Square,
   AlertTriangle,
   CheckCircle2,
   Clock,
   Flame,
-  RotateCcw,
   Zap,
   Target,
   ChevronRight,
-  Bot,
-  User as UserIcon,
+  Loader2,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { AIChatMessage, AIPriorityItem, AIResponseDTO } from "@/types";
-
-import { createPortal } from "react-dom";
 
 export interface AiAssistantDrawerProps {
   isOpen: boolean;
@@ -29,13 +26,15 @@ export interface AiAssistantDrawerProps {
 }
 
 const SUGGESTED_PROMPTS = [
-  { label: "What should I do today?", icon: Zap },
-  { label: "I have 30 minutes. What should I prioritize?", icon: Clock },
-  { label: "Summarize my progress this week", icon: Sparkles },
-  { label: "Which goals am I falling behind on?", icon: Target },
-  { label: "Which overdue tasks are most important?", icon: AlertTriangle },
-  { label: "How is my habit streak doing?", icon: Flame },
+  "Plan my day",
+  "Habit streaks",
+  "Goal progress",
+  "Focus this week",
+  "Overdue tasks",
 ];
+
+const WELCOME_TEXT =
+  "Hi! What would you like to work on today? Ask about your tasks, habit streaks, goals, or focus time.";
 
 export function AiAssistantDrawer({
   isOpen,
@@ -47,24 +46,44 @@ export function AiAssistantDrawer({
     {
       id: "welcome-msg",
       role: "assistant",
-      content:
-        "Hello! I'm your ProgressTracker AI Assistant. I have direct context on your live tasks, habits, goals, focus minutes, and streaks. How can I help you optimize your momentum today?",
+      content: WELCOME_TEXT,
       createdAt: new Date().toISOString(),
     },
   ]);
+
+  const [input, setInput] = React.useState("");
+  const [isLoading, setIsLoading] = React.useState(false);
+  const [elapsedSeconds, setElapsedSeconds] = React.useState(0);
+  const [error, setError] = React.useState<string | null>(null);
+  const [lastPrompt, setLastPrompt] = React.useState<string | null>(null);
+  const messagesEndRef = React.useRef<HTMLDivElement>(null);
+  const inputRef = React.useRef<HTMLInputElement>(null);
+  const abortRef = React.useRef<AbortController | null>(null);
 
   React.useEffect(() => {
     setMounted(true);
   }, []);
 
-  const [input, setInput] = React.useState("");
-  const [isLoading, setIsLoading] = React.useState(false);
-  const [error, setError] = React.useState<string | null>(null);
-  const [lastPrompt, setLastPrompt] = React.useState<string | null>(null);
-  const messagesEndRef = React.useRef<HTMLDivElement>(null);
-  const inputRef = React.useRef<HTMLInputElement>(null);
+  // Broadcast loading state so the sidebar can show a live dot even if drawer is closed
+  React.useEffect(() => {
+    window.dispatchEvent(
+      new CustomEvent("ai-assistant-status", { detail: { isLoading } })
+    );
+  }, [isLoading]);
 
-  // Auto-scroll to bottom of chat
+  // Live elapsed timer while AI generates
+  React.useEffect(() => {
+    if (!isLoading) {
+      setElapsedSeconds(0);
+      return;
+    }
+    const startedAt = Date.now();
+    const id = window.setInterval(() => {
+      setElapsedSeconds(Math.floor((Date.now() - startedAt) / 1000));
+    }, 1000);
+    return () => window.clearInterval(id);
+  }, [isLoading]);
+
   const scrollToBottom = () => {
     messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
   };
@@ -72,21 +91,38 @@ export function AiAssistantDrawer({
   React.useEffect(() => {
     if (isOpen) {
       scrollToBottom();
-      setTimeout(() => inputRef.current?.focus(), 150);
+      setTimeout(() => inputRef.current?.focus(), 120);
     }
-  }, [isOpen, messages]);
+  }, [isOpen, messages, isLoading]);
 
-  // Handle initial prompt if passed
+  // Body scroll lock ONLY on mobile (<=760px) so desktop users can freely explore the app
   React.useEffect(() => {
-    if (initialPrompt && isOpen) {
-      handleSendMessage(initialPrompt);
-    }
-  }, [initialPrompt, isOpen]);
+    if (!isOpen) return;
+    const mql = window.matchMedia("(max-width: 760px)");
+    const syncLock = () => {
+      if (mql.matches) {
+        document.body.style.overflow = "hidden";
+      } else {
+        document.body.style.overflow = "";
+      }
+    };
+    syncLock();
+    mql.addEventListener("change", syncLock);
+    return () => {
+      mql.removeEventListener("change", syncLock);
+      document.body.style.overflow = "";
+    };
+  }, [isOpen]);
 
-  // Handle Escape key to close
+  // Handle Escape key to close (without cancelling in-flight generation)
   React.useEffect(() => {
+    if (!isOpen) return;
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && isOpen) {
+      if (e.key === "Escape") {
+        // Let nested modals close first if one is open
+        const modalOpen = document.querySelector('[role="dialog"]:not([aria-label="Progress Assistant"])');
+        if (modalOpen) return;
+        e.stopPropagation();
         onClose();
       }
     };
@@ -94,462 +130,391 @@ export function AiAssistantDrawer({
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, [isOpen, onClose]);
 
-  const handleSendMessage = async (userText: string) => {
-    const text = userText.trim();
-    if (!text || isLoading) return;
+  const handleStop = () => {
+    if (abortRef.current) {
+      abortRef.current.abort();
+      abortRef.current = null;
+    }
+    setIsLoading(false);
+  };
 
-    setError(null);
-    setLastPrompt(text);
-    setInput("");
+  const handleSendMessage = React.useCallback(
+    async (userText: string) => {
+      const text = userText.trim();
+      if (!text || isLoading) return;
 
-    const userMessage: AIChatMessage = {
-      id: `user-${Date.now()}`,
-      role: "user",
-      content: text,
-      createdAt: new Date().toISOString(),
-    };
+      setError(null);
+      setLastPrompt(text);
+      setInput("");
 
-    const newMessages = [...messages, userMessage];
-    setMessages(newMessages);
-    setIsLoading(true);
-
-    try {
-      const payload = {
-        messages: newMessages
-          .filter((m) => m.id !== "welcome-msg")
-          .map((m) => ({
-            role: m.role,
-            content: m.content,
-          })),
-      };
-
-      const res = await fetch("/api/ai/chat", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
-      });
-
-      const json = await res.json();
-
-      if (!res.ok) {
-        throw new Error(json.error || "Failed to get response from AI Assistant.");
-      }
-
-      const structuredData: AIResponseDTO = json.data;
-
-      const assistantMessage: AIChatMessage = {
-        id: `assistant-${Date.now()}`,
-        role: "assistant",
-        content: structuredData.answer,
-        structuredData,
+      const userMessage: AIChatMessage = {
+        id: `user-${Date.now()}`,
+        role: "user",
+        content: text,
         createdAt: new Date().toISOString(),
       };
 
-      setMessages((prev) => [...prev, assistantMessage]);
-    } catch (err: unknown) {
-      console.error("AI Chat error:", err);
-      const errMsg =
-        err instanceof Error ? err.message : "Something went wrong. Please try again.";
-      setError(errMsg);
-    } finally {
-      setIsLoading(false);
+      const nextMessages = [...messages, userMessage];
+      setMessages(nextMessages);
+      setIsLoading(true);
+
+      const controller = new AbortController();
+      abortRef.current = controller;
+
+      try {
+        const payload = {
+          messages: nextMessages
+            .filter((m) => m.id !== "welcome-msg" && !m.id.startsWith("welcome-"))
+            .map((m) => ({
+              role: m.role,
+              content: m.content,
+            })),
+        };
+
+        const res = await fetch("/api/ai/chat", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload),
+          signal: controller.signal,
+        });
+
+        let json: { data?: AIResponseDTO; error?: string } = {};
+        try {
+          json = await res.json();
+        } catch {
+          json = {};
+        }
+
+        if (!res.ok || !json.data) {
+          throw new Error(
+            json.error ||
+              "The assistant endpoint is unavailable right now. Please try again later."
+          );
+        }
+
+        const structuredData = json.data;
+
+        const assistantMessage: AIChatMessage = {
+          id: `assistant-${Date.now()}`,
+          role: "assistant",
+          content: structuredData.answer,
+          structuredData,
+          createdAt: new Date().toISOString(),
+        };
+
+        setMessages((prev) => [...prev, assistantMessage]);
+      } catch (err: unknown) {
+        if (err instanceof Error && err.name === "AbortError") {
+          return; // User cancelled intentionally
+        }
+        console.error("AI Chat error:", err);
+        const errMsg =
+          err instanceof Error
+            ? err.message
+            : "The assistant could not respond. Please try again.";
+        setError(errMsg);
+      } finally {
+        if (abortRef.current === controller) {
+          abortRef.current = null;
+        }
+        setIsLoading(false);
+      }
+    },
+    [isLoading, messages]
+  );
+
+  // Trigger initialPrompt once when opened with one
+  const lastInitialRef = React.useRef<string | null>(null);
+  React.useEffect(() => {
+    if (isOpen && initialPrompt && initialPrompt !== lastInitialRef.current) {
+      lastInitialRef.current = initialPrompt;
+      handleSendMessage(initialPrompt);
     }
-  };
+    if (!isOpen) {
+      lastInitialRef.current = null;
+    }
+  }, [initialPrompt, isOpen, handleSendMessage]);
 
   const handleReset = () => {
+    handleStop();
     setMessages([
       {
         id: `welcome-${Date.now()}`,
         role: "assistant",
-        content:
-          "Conversation reset. What would you like to explore regarding your progress, tasks, or habits?",
+        content: WELCOME_TEXT,
         createdAt: new Date().toISOString(),
       },
     ]);
     setError(null);
+    setLastPrompt(null);
   };
 
   if (!isOpen || !mounted) return null;
 
   return createPortal(
-    <div className="fixed inset-0 z-[999] flex justify-end">
-      {/* Backdrop */}
+    <>
+      {/* Mobile-only backdrop so desktop remains 100% interactive while AI responds */}
       <div
-        className="fixed inset-0 bg-black/50 dark:bg-black/70 transition-opacity animate-enter-fade"
+        className="hidden max-[760px]:block fixed inset-0 z-[900] bg-[#0c1f2d]/40 dark:bg-black/60 animate-enter-fade"
         onClick={onClose}
         aria-hidden="true"
       />
 
-      {/* Drawer Container */}
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-label="AI Progress Assistant"
-        className="relative w-full max-w-xl sm:max-w-2xl h-full bg-[var(--surface-elevated)] text-[var(--foreground)] border-l border-[var(--border)] shadow-[var(--shadow-dropdown)] flex flex-col z-10 animate-in slide-in-from-right duration-300"
+      {/* Non-blocking docked panel on desktop, full-screen sheet on mobile */}
+      <aside
+        role="complementary"
+        aria-label="Progress Assistant"
+        className="fixed top-0 right-0 z-[910] flex flex-col gap-3.5 max-[760px]:gap-2.5 h-[100dvh] max-h-[100dvh] w-[min(100vw,410px)] max-[760px]:w-full bg-[var(--surface-elevated)] text-[var(--foreground)] border-l border-[var(--border)] max-[760px]:border-l-0 rounded-l-[18px] max-[760px]:rounded-none p-5 max-[760px]:px-4 max-[760px]:pt-[calc(10px+env(safe-area-inset-top))] max-[760px]:pb-[calc(14px+env(safe-area-inset-bottom))] shadow-[-12px_0_40px_rgba(11,29,41,0.12)] dark:shadow-[-12px_0_40px_rgba(0,0,0,0.45)] overflow-hidden animate-drawer-in"
       >
         {/* Header */}
-        <div className="px-5 py-4 border-b border-[var(--border-subtle)] flex items-center justify-between bg-[var(--surface-sub)] shrink-0">
-          <div className="flex items-center gap-3">
-            <div className="w-9 h-9 rounded-xl bg-[var(--primary-soft)] border border-[var(--primary-soft-border)] flex items-center justify-center text-[var(--primary)] shadow-xs">
-              <Bot className="w-5 h-5" />
-            </div>
-            <div>
-              <div className="flex items-center gap-2">
-                <h3 className="font-bold text-sm sm:text-base text-[var(--foreground)] tracking-tight">
-                  Progress AI Assistant
-                </h3>
-                <span className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border border-emerald-500/20">
-                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
-                  Live Grounded Data
-                </span>
-              </div>
-              <p className="text-[11px] text-[var(--muted-foreground)]">
-                Reasoning over your personal tasks, streaks, goals, and focus time.
-              </p>
-            </div>
-          </div>
+        <div className="flex items-center justify-between gap-2.5 shrink-0">
+          <h2 className="flex items-center gap-2 text-[19px] font-bold tracking-[-0.04em] text-[var(--foreground)]">
+            <Sparkles className="w-[22px] h-[22px] text-[var(--primary-bright)] shrink-0" />
+            <span>Progress Assistant</span>
+          </h2>
 
-          <div className="flex items-center gap-1">
-            <button
-              type="button"
-              onClick={handleReset}
-              title="Reset conversation"
-              className="p-2 text-[var(--muted-foreground)] hover:text-[var(--foreground)] hover:bg-[var(--surface-hover)] rounded-lg transition-colors cursor-pointer"
-            >
-              <RotateCcw className="w-4 h-4" />
-            </button>
-            <button
-              type="button"
-              onClick={onClose}
-              title="Close drawer"
-              className="p-2 text-[var(--muted-foreground)] hover:text-[var(--foreground)] hover:bg-[var(--surface-hover)] rounded-lg transition-colors cursor-pointer"
-            >
-              <X className="w-5 h-5" />
-            </button>
-          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close"
+            title={isLoading ? "Minimize (keeps generating in background)" : "Close"}
+            className="w-[40px] h-[40px] -mr-2 rounded-[9px] grid place-items-center text-[var(--muted-foreground)] hover:bg-[var(--surface-sub)] hover:text-[var(--foreground)] transition-colors cursor-pointer shrink-0"
+          >
+            <X className="w-5 h-5" />
+          </button>
         </div>
 
-        {/* Quick Suggestion Chips (Shown on top of chat) */}
-        <div className="px-4 py-2.5 border-b border-[var(--border-subtle)] bg-[var(--surface)] shrink-0 overflow-x-auto no-scrollbar">
-          <div className="flex items-center gap-2 min-w-max">
-            <span className="text-[10px] font-bold text-[var(--primary)] uppercase tracking-wider flex items-center gap-1">
-              <Sparkles className="w-3 h-3" /> Quick Prompts:
+        {/* Status Line + New Chat */}
+        <div className="flex items-center justify-between gap-2 min-h-[34px] pb-2.5 border-b border-[var(--border)] text-[13px] max-[760px]:text-[12px] text-[var(--muted-foreground)] shrink-0">
+          <span className="truncate flex items-center gap-1.5">
+            {isLoading && <Loader2 className="w-3.5 h-3.5 animate-spin text-[var(--primary-bright)] shrink-0" />}
+            <span>
+              {error
+                ? "Assistant unavailable"
+                : isLoading
+                ? "Generating · feel free to browse"
+                : "Live AI · Grounded in your data"}
             </span>
-            {SUGGESTED_PROMPTS.map((prompt, idx) => {
-              const Icon = prompt.icon;
-              return (
-                <button
-                  key={idx}
-                  type="button"
-                  onClick={() => handleSendMessage(prompt.label)}
-                  disabled={isLoading}
-                  className="flex items-center gap-1 px-2.5 py-1 text-xs rounded-lg bg-[var(--surface-sub)] hover:bg-[var(--primary-soft)] text-[var(--foreground)] hover:text-[var(--primary)] border border-[var(--border-subtle)] hover:border-[var(--primary-soft-border)] transition-all cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed shadow-xs"
-                >
-                  <Icon className="w-3 h-3 text-[var(--primary)]" />
-                  <span>{prompt.label}</span>
-                </button>
-              );
-            })}
-          </div>
+          </span>
+          <button
+            type="button"
+            onClick={handleReset}
+            className="text-[var(--primary-text)] hover:underline whitespace-nowrap font-medium cursor-pointer"
+          >
+            New chat
+          </button>
         </div>
 
-        {/* Message Stream */}
-        <div className="flex-1 overflow-y-auto p-4 sm:p-5 space-y-5 bg-[var(--background)]">
-          {messages.map((msg) => (
-            <div
-              key={msg.id}
-              className={cn(
-                "flex items-start gap-3 animate-enter-fade",
-                msg.role === "user" ? "flex-row-reverse" : "flex-row"
-              )}
-            >
-              {/* Avatar */}
+        {/* Message Log */}
+        <div
+          role="log"
+          aria-live="polite"
+          className="flex-1 overflow-y-auto min-h-[50px] flex flex-col gap-3.5 py-1 pb-3"
+        >
+          {messages.map((msg) => {
+            const isUser = msg.role === "user";
+            return (
               <div
+                key={msg.id}
                 className={cn(
-                  "w-8 h-8 rounded-xl flex items-center justify-center shrink-0 text-xs font-bold shadow-xs",
-                  msg.role === "user"
-                    ? "bg-[var(--primary)] text-white"
-                    : "bg-[var(--surface-sub)] border border-[var(--border)] text-[var(--primary)]"
+                  "text-[15px] leading-[1.45] whitespace-pre-line break-words px-[15px] py-[13px] max-w-[93%]",
+                  isUser
+                    ? "self-end bg-[#185745] text-white rounded-[16px_16px_4px_16px]"
+                    : "self-start bg-[var(--surface-sub)] text-[var(--foreground)] rounded-[16px_16px_16px_4px]"
                 )}
               >
-                {msg.role === "user" ? (
-                  <UserIcon className="w-4 h-4" />
-                ) : (
-                  <Bot className="w-4 h-4" />
-                )}
-              </div>
-
-              {/* Message Bubble Content */}
-              <div
-                className={cn(
-                  "max-w-[85%] rounded-2xl p-4 text-xs sm:text-sm leading-relaxed space-y-3",
-                  msg.role === "user"
-                    ? "bg-[var(--primary)] text-white rounded-tr-xs"
-                    : "bg-[var(--surface)] border border-[var(--border)] text-[var(--foreground)] rounded-tl-xs shadow-xs"
-                )}
-              >
-                {/* Regular text or Markdown Answer */}
                 {msg.structuredData ? (
                   <StructuredAIResponseView data={msg.structuredData} />
                 ) : (
-                  <div className="whitespace-pre-wrap">{msg.content}</div>
+                  msg.content
                 )}
-
-                <div
-                  className={cn(
-                    "text-[10px] pt-1 flex items-center justify-end",
-                    msg.role === "user" ? "text-white/80" : "text-[var(--muted-foreground)]"
-                  )}
-                >
-                  {new Date(msg.createdAt).toLocaleTimeString([], {
-                    hour: "2-digit",
-                    minute: "2-digit",
-                  })}
-                </div>
               </div>
-            </div>
-          ))}
+            );
+          })}
 
-          {/* Loading Indicator */}
           {isLoading && (
-            <div className="flex items-start gap-3 animate-enter-fade">
-              <div className="w-8 h-8 rounded-xl bg-[var(--surface-sub)] border border-[var(--border)] flex items-center justify-center text-[var(--primary)] shrink-0 shadow-xs">
-                <Bot className="w-4 h-4" />
+            <div className="self-start bg-[var(--surface-sub)] text-[var(--muted-foreground)] rounded-[16px_16px_16px_4px] px-[15px] py-[13px] text-[14px] space-y-1 max-w-[93%]">
+              <div className="flex items-center gap-2 text-[var(--foreground)] font-medium">
+                <Loader2 className="w-4 h-4 animate-spin text-[var(--primary-bright)] shrink-0" />
+                <span>Thinking&hellip;{elapsedSeconds > 0 ? ` (${elapsedSeconds}s)` : ""}</span>
               </div>
-              <div className="bg-[var(--surface)] border border-[var(--border)] text-[var(--foreground)] rounded-2xl rounded-tl-xs p-4 flex items-center gap-3 shadow-xs">
-                <Loader2 className="w-4 h-4 text-[var(--primary)] animate-spin" />
-                <span className="text-xs text-[var(--muted-foreground)]">
-                  Analyzing tasks, habits, and momentum records...
-                </span>
-              </div>
+              <p className="text-[12px] text-[var(--muted-foreground)]">
+                You can keep using Today, Tasks, Habits, or Analytics while I finish.
+              </p>
             </div>
           )}
 
-          {/* Error Banner */}
           {error && (
-            <div className="p-3.5 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-700 dark:text-rose-300 text-xs flex items-start justify-between gap-3 animate-enter-fade">
-              <div className="flex items-start gap-2.5">
-                <AlertTriangle className="w-4 h-4 text-rose-600 dark:text-rose-400 shrink-0 mt-0.5" />
-                <div>
-                  <p className="font-semibold text-rose-800 dark:text-rose-200">Unable to complete request</p>
-                  <p className="mt-0.5 text-rose-700 dark:text-rose-300 leading-relaxed">{error}</p>
-                </div>
+            <div
+              role="alert"
+              className="self-start max-w-[95%] rounded-[14px] px-4 py-3 bg-[var(--danger-soft)] text-[var(--danger)] text-[14px] space-y-2"
+            >
+              <div className="flex items-start gap-2">
+                <AlertTriangle className="w-4 h-4 mt-0.5 shrink-0" />
+                <p className="leading-snug">{error}</p>
               </div>
-              <div className="flex items-center gap-1 shrink-0">
-                {lastPrompt && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setError(null);
-                      handleSendMessage(lastPrompt);
-                    }}
-                    className="px-2.5 py-1 text-[11px] font-medium bg-rose-500/20 hover:bg-rose-500/30 text-rose-800 dark:text-rose-200 rounded-lg transition-colors cursor-pointer"
-                  >
-                    Retry
-                  </button>
-                )}
+              {lastPrompt && (
                 <button
                   type="button"
-                  onClick={() => setError(null)}
-                  className="p-1 text-rose-600 dark:text-rose-400 hover:text-rose-800 dark:hover:text-rose-200 rounded-md transition-colors cursor-pointer"
-                  title="Dismiss error"
+                  onClick={() => handleSendMessage(lastPrompt)}
+                  className="text-[13px] font-semibold underline cursor-pointer"
                 >
-                  <X className="w-3.5 h-3.5" />
+                  Retry
                 </button>
-              </div>
+              )}
             </div>
           )}
 
           <div ref={messagesEndRef} />
         </div>
 
-        {/* Input Bar */}
-        <div className="p-4 border-t border-[var(--border-subtle)] bg-[var(--surface-sub)] shrink-0">
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              handleSendMessage(input);
-            }}
-            className="flex items-center gap-2"
-          >
-            <div className="relative flex-1">
-              <input
-                ref={inputRef}
-                type="text"
-                value={input}
-                onChange={(e) => setInput(e.target.value)}
-                placeholder="Ask anything about your tasks, goals, streaks, or focus time..."
-                disabled={isLoading}
-                maxLength={2000}
-                className="w-full px-4 py-2.5 text-xs sm:text-sm bg-[var(--input)] border border-[var(--border)] rounded-xl text-[var(--foreground)] placeholder-[var(--muted-foreground)] focus:outline-none focus:border-[var(--ring)] focus:ring-3 focus:ring-[var(--primary-soft)] transition-all disabled:opacity-50"
-              />
-            </div>
+        {/* Suggested Prompts */}
+        <div className="flex gap-1.5 flex-wrap max-[760px]:flex-nowrap max-[760px]:overflow-x-auto max-[760px]:whitespace-nowrap no-scrollbar shrink-0">
+          {SUGGESTED_PROMPTS.map((prompt) => (
+            <button
+              key={prompt}
+              type="button"
+              disabled={isLoading}
+              onClick={() => handleSendMessage(prompt)}
+              className="border border-[var(--border)] rounded-[20px] px-3 py-2 text-[14px] text-[var(--foreground)] hover:bg-[var(--primary-soft)] transition-colors cursor-pointer disabled:opacity-50 shrink-0"
+            >
+              {prompt}
+            </button>
+          ))}
+        </div>
 
+        {/* Composer Form */}
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (isLoading) {
+              handleStop();
+            } else {
+              handleSendMessage(input);
+            }
+          }}
+          className="flex items-center gap-1.5 shrink-0"
+        >
+          <input
+            ref={inputRef}
+            type="text"
+            value={input}
+            onChange={(e) => setInput(e.target.value)}
+            maxLength={2000}
+            autoComplete="off"
+            aria-label="Message"
+            placeholder={isLoading ? "Generating response…" : "Ask about your day…"}
+            required={!isLoading}
+            disabled={isLoading}
+            className="flex-1 min-w-0 px-3 py-[11px] border border-[var(--border)] bg-[var(--input)] rounded-[9px] text-[16px] text-[var(--foreground)] placeholder:text-[var(--muted-foreground)] focus:outline-none focus:border-[var(--ring)] disabled:opacity-60"
+          />
+          {isLoading ? (
             <button
               type="submit"
-              disabled={isLoading || !input.trim()}
-              className="px-4 py-2.5 bg-[var(--primary)] hover:bg-[var(--primary-hover)] text-white rounded-xl font-semibold text-xs sm:text-sm flex items-center gap-1.5 transition-all shadow-xs disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
+              aria-label="Stop generating"
+              title="Stop generating"
+              className="inline-flex items-center justify-center rounded-[10px] bg-[var(--danger-soft)] hover:opacity-90 text-[var(--danger)] min-h-[44px] min-w-[50px] px-3.5 active:scale-[0.97] transition-all cursor-pointer shrink-0"
             >
-              {isLoading ? (
-                <Loader2 className="w-4 h-4 animate-spin" />
-              ) : (
-                <>
-                  <span>Send</span>
-                  <Send className="w-3.5 h-3.5" />
-                </>
-              )}
+              <Square className="w-4 h-4 fill-current" />
             </button>
-          </form>
-          <div className="mt-1.5 flex items-center justify-between text-[10px] text-[var(--muted-foreground)]">
-            <span>Powered by OpenRouter &bull; Privacy preserved</span>
-            <span>Esc to close</span>
-          </div>
-        </div>
-      </div>
-    </div>,
+          ) : (
+            <button
+              type="submit"
+              disabled={!input.trim()}
+              aria-label="Send"
+              className="inline-flex items-center justify-center rounded-[10px] bg-[var(--primary)] hover:bg-[var(--primary-hover)] text-white min-h-[44px] min-w-[50px] px-3.5 shadow-[inset_0_1px_0_rgba(255,255,255,0.25),0_2px_4px_rgba(216,100,24,0.15)] active:scale-[0.97] transition-all cursor-pointer disabled:opacity-55 shrink-0"
+            >
+              <Send className="w-5 h-5" />
+            </button>
+          )}
+        </form>
+      </aside>
+    </>,
     document.body
   );
 }
 
-/**
- * Sub-component to render rich structured AI responses (priorities, insights, warnings, actions).
- */
 function StructuredAIResponseView({ data }: { data: AIResponseDTO }) {
-  const priorityBadgeConfig = {
-    critical: {
-      label: "Critical Urgency",
-      bg: "bg-rose-500/10 text-rose-700 dark:text-rose-400 border-rose-500/25",
-      icon: Flame,
-    },
-    high: {
-      label: "High Priority",
-      bg: "bg-orange-500/10 text-orange-700 dark:text-orange-400 border-orange-500/25",
-      icon: Clock,
-    },
-    medium: {
-      label: "Medium Priority",
-      bg: "bg-sky-500/10 text-sky-700 dark:text-sky-400 border-sky-500/25",
-      icon: ChevronRight,
-    },
-    low: {
-      label: "Low Priority",
-      bg: "bg-[var(--surface-sub)] text-[var(--muted-foreground)] border-[var(--border)]",
-      icon: CheckCircle2,
-    },
+  const priorityTone = {
+    critical: { label: "Critical", icon: Flame, cls: "text-[var(--danger)]" },
+    high: { label: "High", icon: Clock, cls: "text-[var(--primary-text)]" },
+    medium: { label: "Medium", icon: ChevronRight, cls: "text-[var(--info)]" },
+    low: { label: "Low", icon: CheckCircle2, cls: "text-[var(--muted-foreground)]" },
   };
 
   return (
-    <div className="space-y-3.5 text-[var(--foreground)]">
-      {/* 1. Executive Summary */}
+    <div className="space-y-3 text-[14px]">
       {data.summary && (
-        <div className="p-3 rounded-xl bg-[var(--primary-soft)] border border-[var(--primary-soft-border)] text-[var(--foreground)] text-xs font-medium flex items-start gap-2.5">
-          <Sparkles className="w-4 h-4 text-[var(--primary)] shrink-0 mt-0.5" />
-          <div className="leading-relaxed">{data.summary}</div>
+        <div className="p-2.5 rounded-[10px] bg-[var(--primary-soft)] text-[var(--foreground)] text-[13px] font-medium flex items-start gap-2">
+          <Zap className="w-4 h-4 text-[var(--primary-bright)] shrink-0 mt-0.5" />
+          <span>{data.summary}</span>
         </div>
       )}
 
-      {/* 2. Main Markdown Answer */}
-      <div className="text-xs sm:text-sm whitespace-pre-wrap leading-relaxed">
+      <div className="whitespace-pre-wrap leading-[1.5] text-[15px]">
         {data.answer}
       </div>
 
-      {/* 3. Prioritized Tasks / Action Items */}
       {data.priorities && data.priorities.length > 0 && (
-        <div className="space-y-2 pt-2 border-t border-[var(--border-subtle)]">
-          <div className="flex items-center gap-1.5 text-xs font-bold text-[var(--foreground)] uppercase tracking-wider">
-            <Zap className="w-3.5 h-3.5 text-amber-500" />
-            <span>Intelligent Priority Sequence</span>
-          </div>
-
-          <div className="space-y-2">
-            {data.priorities.map((item: AIPriorityItem, i: number) => {
-              const cfg = priorityBadgeConfig[item.priority] || priorityBadgeConfig.medium;
-              const Icon = cfg.icon;
-
-              return (
-                <div
-                  key={i}
-                  className="p-3 rounded-xl bg-[var(--surface-sub)] border border-[var(--border-subtle)] space-y-1.5 text-left shadow-xs"
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="font-semibold text-xs text-[var(--foreground)] flex items-center gap-1.5">
-                      <span className="w-4 h-4 rounded-full bg-[var(--surface)] text-[10px] text-[var(--muted-foreground)] flex items-center justify-center border border-[var(--border-subtle)]">
-                        {i + 1}
-                      </span>
-                      {item.taskTitle}
-                    </span>
-
-                    <span
-                      className={cn(
-                        "text-[10px] font-bold px-2 py-0.5 rounded-md border flex items-center gap-1 shrink-0",
-                        cfg.bg
-                      )}
-                    >
-                      <Icon className="w-3 h-3" />
-                      {cfg.label}
-                    </span>
-                  </div>
-
-                  <p className="text-[11px] text-[var(--muted-foreground)] pl-5 leading-relaxed">
-                    {item.reason}
-                  </p>
-
-                  {item.estimatedMinutes && (
-                    <div className="pl-5 text-[10px] text-sky-600 dark:text-sky-400 font-mono flex items-center gap-1">
-                      <Clock className="w-3 h-3" />
-                      <span>Est. {item.estimatedMinutes} mins</span>
-                    </div>
-                  )}
+        <div className="space-y-1.5 pt-2 border-t border-[var(--border)]">
+          <p className="text-[12px] font-bold uppercase tracking-wider text-[var(--muted-foreground)]">
+            Priorities
+          </p>
+          {data.priorities.map((item: AIPriorityItem, idx: number) => {
+            const cfg = priorityTone[item.priority] || priorityTone.medium;
+            const Icon = cfg.icon;
+            return (
+              <div
+                key={idx}
+                className="p-2.5 rounded-[10px] bg-[var(--surface)] border border-[var(--border)] space-y-1"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-semibold text-[13px] text-[var(--foreground)]">
+                    {item.taskTitle}
+                  </span>
+                  <span className={cn("inline-flex items-center gap-1 text-[11px] font-bold shrink-0", cfg.cls)}>
+                    <Icon className="w-3 h-3" />
+                    {cfg.label}
+                  </span>
                 </div>
-              );
-            })}
-          </div>
+                <p className="text-[12px] text-[var(--muted-foreground)]">{item.reason}</p>
+              </div>
+            );
+          })}
         </div>
       )}
 
-      {/* 4. Analytical Insights */}
       {data.insights && data.insights.length > 0 && (
-        <div className="p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/25 text-emerald-800 dark:text-emerald-300 text-xs space-y-1">
-          <div className="font-bold flex items-center gap-1.5 text-emerald-700 dark:text-emerald-200">
-            <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
-            <span>Key Progress Insights</span>
-          </div>
-          <ul className="list-disc list-inside space-y-0.5 text-[11px] text-emerald-800/90 dark:text-emerald-300/90 pl-1">
-            {data.insights.map((ins: string, idx: number) => (
-              <li key={idx}>{ins}</li>
+        <div className="p-2.5 rounded-[10px] bg-[var(--success-soft)] text-[var(--success-foreground)] text-[12px] space-y-1">
+          <p className="font-bold">Insights</p>
+          <ul className="list-disc list-inside space-y-0.5">
+            {data.insights.map((ins, i) => (
+              <li key={i}>{ins}</li>
             ))}
           </ul>
         </div>
       )}
 
-      {/* 5. Warnings & Risks */}
       {data.warnings && data.warnings.length > 0 && (
-        <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-500/25 text-amber-800 dark:text-amber-300 text-xs space-y-1">
-          <div className="font-bold flex items-center gap-1.5 text-amber-700 dark:text-amber-200">
-            <AlertTriangle className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
-            <span>Attention Required</span>
-          </div>
-          <ul className="list-disc list-inside space-y-0.5 text-[11px] text-amber-800/90 dark:text-amber-300/90 pl-1">
-            {data.warnings.map((warn: string, idx: number) => (
-              <li key={idx}>{warn}</li>
+        <div className="p-2.5 rounded-[10px] bg-[var(--warning-soft)] text-[var(--warning-foreground)] text-[12px] space-y-1">
+          <p className="font-bold">Attention</p>
+          <ul className="list-disc list-inside space-y-0.5">
+            {data.warnings.map((w, i) => (
+              <li key={i}>{w}</li>
             ))}
           </ul>
         </div>
       )}
 
-      {/* 6. Concrete Suggested Actions */}
       {data.suggestedActions && data.suggestedActions.length > 0 && (
-        <div className="p-3 rounded-xl bg-[var(--surface-sub)] border border-[var(--border-subtle)] text-[var(--foreground)] text-xs space-y-1">
-          <div className="font-bold text-[var(--foreground)] flex items-center gap-1.5">
-            <Target className="w-3.5 h-3.5 text-sky-600 dark:text-sky-400" />
-            <span>Suggested Next Actions</span>
-          </div>
-          <ul className="space-y-1 text-[11px] pl-1">
-            {data.suggestedActions.map((act: string, idx: number) => (
-              <li key={idx} className="flex items-start gap-1.5 text-[var(--muted-foreground)]">
-                <span className="text-sky-600 dark:text-sky-400 mt-0.5">&bull;</span>
-                <span>{act}</span>
-              </li>
+        <div className="space-y-1 text-[12px] text-[var(--muted-foreground)]">
+          <p className="font-bold text-[var(--foreground)] flex items-center gap-1">
+            <Target className="w-3.5 h-3.5 text-[var(--secondary)]" />
+            <span>Next actions</span>
+          </p>
+          <ul className="space-y-0.5 pl-1">
+            {data.suggestedActions.map((act, i) => (
+              <li key={i}>&bull; {act}</li>
             ))}
           </ul>
         </div>

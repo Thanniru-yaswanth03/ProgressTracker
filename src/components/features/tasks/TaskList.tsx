@@ -8,10 +8,11 @@ import { TaskModal } from "./TaskModal";
 import { DeleteTaskDialog } from "./DeleteTaskDialog";
 import { DeleteAllTasksDialog } from "./DeleteAllTasksDialog";
 import { TaskEmptyState } from "./TaskEmptyState";
-import { TaskStatsHeader } from "./TaskStatsHeader";
-import { Button } from "@/components/ui/Button";
+import { PageHeader } from "@/components/navigation/PageHeader";
 import { FeatureGuideModal } from "@/components/ui/FeatureGuideModal";
-import { Plus, Search, Trash2 } from "lucide-react";
+import { useTodayFormatted } from "@/components/ui/ClientTime";
+import { Plus, Search, Trash2, CheckSquare, Clock, CheckCircle2 } from "lucide-react";
+import { cn } from "@/lib/utils";
 
 export interface TaskListProps {
   initialTasks: TaskDTO[];
@@ -47,19 +48,15 @@ export function TaskList({
 
   const filteredTasks = React.useMemo(() => {
     return tasks.filter((task) => {
-      // Status filter
       if (statusFilter !== "all" && task.status !== statusFilter) return false;
 
-      // Section filter
       if (sectionFilter !== "all") {
         if (sectionFilter === "none" && task.sectionId) return false;
         if (sectionFilter !== "none" && task.sectionId !== sectionFilter) return false;
       }
 
-      // Priority filter
       if (priorityFilter !== "all" && task.priority !== priorityFilter) return false;
 
-      // Search query
       if (searchQuery.trim()) {
         const query = searchQuery.toLowerCase().trim();
         const matchTitle = task.title.toLowerCase().includes(query);
@@ -72,13 +69,8 @@ export function TaskList({
     });
   }, [tasks, statusFilter, sectionFilter, priorityFilter, searchQuery]);
 
-  const handleEdit = (task: TaskDTO) => {
-    setEditingTask(task);
-  };
-
-  const handleDelete = (task: TaskDTO) => {
-    setDeletingTask(task);
-  };
+  const handleEdit = (task: TaskDTO) => setEditingTask(task);
+  const handleDelete = (task: TaskDTO) => setDeletingTask(task);
 
   const handleMutationSuccess = () => {
     router.refresh();
@@ -86,6 +78,7 @@ export function TaskList({
 
   const pendingCount = tasks.filter((t) => t.status === "pending").length;
   const completedCount = tasks.filter((t) => t.status === "completed").length;
+  const completionPct = tasks.length > 0 ? Math.round((completedCount / tasks.length) * 100) : 0;
 
   const currentSectionName = React.useMemo(() => {
     if (defaultSectionId) {
@@ -98,170 +91,234 @@ export function TaskList({
     ? tasks.filter((t) => t.sectionId === defaultSectionId).length
     : tasks.length;
 
+  const isFiltered =
+    statusFilter !== "all" ||
+    sectionFilter !== "all" ||
+    priorityFilter !== "all" ||
+    searchQuery.trim().length > 0;
+
+  const todayFormatted = useTodayFormatted();
+
   return (
-    <div className="space-y-6">
-      {/* Stats Summary */}
-      {!hideStats && <TaskStatsHeader tasks={tasks} />}
+    <div className="space-y-5 max-[760px]:space-y-3.5">
+      {!defaultSectionId && (
+        <PageHeader
+          title="Tasks"
+          subtitle={todayFormatted}
+          primaryLabel="Add task"
+          onPrimary={() => setIsCreateOpen(true)}
+          secondaryActions={
+            <div className="hidden min-[761px]:block">
+              <FeatureGuideModal
+                featureName="Tasks"
+                title="How Tasks Work"
+                subtitle="Plan, organize, and complete daily actions with automatic activity synchronization."
+                steps={[
+                  {
+                    title: "Create an Action Item",
+                    description: "Give your task a clear, descriptive title representing a concrete outcome.",
+                    example: "Deploy ProgressTracker to Vercel",
+                  },
+                  {
+                    title: "Set Priority & Due Date",
+                    description: "Assign Urgent for must-do today items, High for this week, or Medium/Low for backlog items.",
+                  },
+                  {
+                    title: "Organize into Sections",
+                    description: "Group tasks into specific buckets like 'LeetCode', 'Development', or 'Personal' for focused filtering.",
+                  },
+                  {
+                    title: "Automatic Activity Logging",
+                    description: "Checking off a task marks it completed and logs an activity entry in your timeline and history.",
+                  },
+                ]}
+                tip="If you reopen a completed task, its auto-activity entry is cleanly removed so your history stays accurate."
+              />
+            </div>
+          }
+        />
+      )}
 
-      {/* Control Bar: Status Tabs, Section / Priority Filter, Search & Create */}
-      <div className="flex flex-col md:flex-row items-stretch md:items-center justify-between gap-4 pt-2">
-        {/* Status Tabs */}
-        <div className="flex items-center p-1 rounded-xl bg-[var(--surface)] border border-[var(--border)] shadow-xs self-start">
-          <button
-            type="button"
-            onClick={() => setStatusFilter("all")}
-            className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
-              statusFilter === "all"
-                ? "bg-[var(--primary)] text-white shadow-xs font-bold"
-                : "text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
-            }`}
-          >
-            All ({tasks.length})
-          </button>
-          <button
-            type="button"
-            onClick={() => setStatusFilter("pending")}
-            className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
-              statusFilter === "pending"
-                ? "bg-[var(--primary)] text-white shadow-xs font-bold"
-                : "text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
-            }`}
-          >
-            Pending ({pendingCount})
-          </button>
-          <button
-            type="button"
-            onClick={() => setStatusFilter("completed")}
-            className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
-              statusFilter === "completed"
-                ? "bg-emerald-600 text-white shadow-xs font-bold"
-                : "text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
-            }`}
-          >
-            Completed ({completedCount})
-          </button>
-        </div>
-
-        {/* Search, Filter Dropdowns, How-To Guide & Create Button */}
-        <div className="flex flex-wrap items-center gap-2.5">
-          {/* Search */}
-          <div className="relative min-w-[180px] flex-1 sm:flex-initial">
-            <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-[var(--muted-foreground)] pointer-events-none" />
-            <input
-              type="text"
-              placeholder="Search tasks..."
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              className="w-full rounded-xl bg-[var(--input)] border border-[var(--border)] pl-9 pr-3 py-1.5 text-xs text-[var(--foreground)] placeholder-[var(--muted-foreground)] focus:outline-none focus:border-[var(--ring)] focus:ring-3 focus:ring-[var(--primary-soft)]"
-            />
+      {/* Slim 3-Column Summary Strip */}
+      {!hideStats && (
+        <div className="grid grid-cols-3 border border-[var(--border)] bg-[var(--surface)] rounded-[16px] overflow-hidden shadow-[var(--shadow-card)]">
+          <div className="flex items-center gap-3 px-[22px] py-[18px] text-[14px] text-[var(--muted-foreground)] max-[760px]:flex-col max-[760px]:gap-[3px] max-[760px]:py-3.5 max-[760px]:px-2 max-[760px]:text-[12px]">
+            <CheckSquare className="w-5 h-5 text-[var(--secondary)] shrink-0 max-[760px]:hidden" />
+            <span className="truncate">Total tasks</span>
+            <b className="ml-auto text-[19px] font-bold text-[var(--foreground)] tabular-nums max-[760px]:ml-0 max-[760px]:text-[17px]">
+              {tasks.length}
+            </b>
           </div>
 
-          {/* Section Filter Dropdown */}
-          {!defaultSectionId && sections.length > 0 && (
-            <select
-              value={sectionFilter}
-              onChange={(e) => setSectionFilter(e.target.value)}
-              className="rounded-xl bg-[var(--input)] border border-[var(--border)] px-3 py-1.5 text-xs text-[var(--foreground)] focus:outline-none focus:border-[var(--ring)] cursor-pointer"
-            >
-              <option value="all">All Sections</option>
-              <option value="none">General (No Section)</option>
-              {sections.map((s) => (
-                <option key={s.id} value={s.id}>
-                  {s.name}
-                </option>
-              ))}
-            </select>
-          )}
+          <div className="flex items-center gap-3 px-[22px] py-[18px] text-[14px] text-[var(--muted-foreground)] border-l border-[var(--border)] max-[760px]:flex-col max-[760px]:gap-[3px] max-[760px]:py-3.5 max-[760px]:px-2 max-[760px]:text-[12px]">
+            <Clock className="w-5 h-5 text-[var(--primary-bright)] shrink-0 max-[760px]:hidden" />
+            <span className="truncate">Open</span>
+            <b className="ml-auto text-[19px] font-bold text-[var(--foreground)] tabular-nums max-[760px]:ml-0 max-[760px]:text-[17px]">
+              {pendingCount}
+            </b>
+          </div>
 
-          {/* Priority Filter */}
-          <select
-            value={priorityFilter}
-            onChange={(e) => setPriorityFilter(e.target.value as TaskPriority | "all")}
-            className="rounded-xl bg-[var(--input)] border border-[var(--border)] px-3 py-1.5 text-xs text-[var(--foreground)] focus:outline-none focus:border-[var(--ring)] cursor-pointer"
-          >
-            <option value="all">All Priorities</option>
-            <option value="urgent">Urgent</option>
-            <option value="high">High</option>
-            <option value="medium">Medium</option>
-            <option value="low">Low</option>
-          </select>
-
-          {/* Task How-To Guide */}
-          <FeatureGuideModal
-            featureName="Tasks"
-            title="How Tasks Work"
-            subtitle="Plan, organize, and complete daily actions with automatic activity synchronization."
-            steps={[
-              {
-                title: "Create an Action Item",
-                description: "Give your task a clear, descriptive title representing a concrete outcome.",
-                example: "Deploy ProgressTracker to Vercel",
-              },
-              {
-                title: "Set Priority & Due Date",
-                description: "Assign Urgent for must-do today items, High for this week, or Medium/Low for backlog items.",
-              },
-              {
-                title: "Organize into Sections",
-                description: "Group tasks into specific life buckets like 'Work', 'Health', or 'Study' for focused filtering.",
-              },
-              {
-                title: "Check Off & Automatic Activity Logging",
-                description: "Checking off a task marks it completed and automatically records an activity entry in your timeline and daily history.",
-              },
-            ]}
-            tip="If you reopen a completed task, its auto-activity entry is cleanly removed so your history stays 100% accurate."
-          />
-
-          {/* Delete All Tasks Button */}
-          {targetTasksCount > 0 && (
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={() => setIsDeleteAllOpen(true)}
-              className="gap-1.5 shrink-0 text-rose-600 dark:text-rose-400 hover:text-rose-700 dark:hover:text-rose-300 hover:bg-rose-500/10 hover:border-rose-500/30"
-              title="Delete all tasks"
-            >
-              <Trash2 className="w-3.5 h-3.5" />
-              <span>Delete All</span>
-            </Button>
-          )}
-
-          {/* Create Task Button */}
-          <Button
-            onClick={() => setIsCreateOpen(true)}
-            size="sm"
-            className="gap-1.5 shrink-0 shadow-xs"
-          >
-            <Plus className="w-4 h-4" />
-            <span>New Task</span>
-          </Button>
+          <div className="flex items-center gap-3 px-[22px] py-[18px] text-[14px] text-[var(--muted-foreground)] border-l border-[var(--border)] max-[760px]:flex-col max-[760px]:gap-[3px] max-[760px]:py-3.5 max-[760px]:px-2 max-[760px]:text-[12px]">
+            <CheckCircle2 className="w-5 h-5 text-[var(--secondary)] shrink-0 max-[760px]:hidden" />
+            <span className="truncate">Done</span>
+            <b className="ml-auto text-[19px] font-bold text-[var(--foreground)] tabular-nums max-[760px]:ml-0 max-[760px]:text-[17px]">
+              {completionPct}%
+            </b>
+          </div>
         </div>
-      </div>
+      )}
 
-      {/* Task List Grid / Empty State */}
-      {filteredTasks.length === 0 ? (
-        <TaskEmptyState
-          filtered={
-            statusFilter !== "all" ||
-            sectionFilter !== "all" ||
-            priorityFilter !== "all" ||
-            searchQuery.trim().length > 0
-          }
-          onCreate={() => setIsCreateOpen(true)}
-        />
-      ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-          {filteredTasks.map((task) => (
-            <TaskCard
-              key={task.id}
-              task={task}
-              onEdit={handleEdit}
-              onDelete={handleDelete}
-              onToggleSuccess={handleMutationSuccess}
+      {/* Main Clean Task List Panel */}
+      <section className="bg-[var(--surface)] border border-[var(--border)] rounded-[20px] p-[20px_22px] shadow-[var(--shadow-card)] max-[760px]:rounded-[16px] max-[760px]:p-3.5 space-y-4">
+        {/* Panel Title + Filter Controls */}
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+          <div className="flex items-center gap-2 flex-wrap">
+            <h2 className="text-[19px] font-bold tracking-[-0.04em] text-[var(--foreground)] mr-1 max-[760px]:text-[17px]">
+              {defaultSectionId ? "Section tasks" : "Task list"}
+            </h2>
+            <span className="text-[13px] font-normal text-[var(--muted-foreground)] bg-[var(--surface-sub)] rounded-[8px] px-[7px] py-[3px] tabular-nums">
+              {completedCount}/{tasks.length}
+            </span>
+
+            {/* Status filter pills */}
+            <div className="flex items-center gap-1 ml-1 max-[760px]:ml-0 max-[760px]:w-full max-[760px]:pt-1">
+              {(
+                [
+                  { value: "all", label: `All (${tasks.length})` },
+                  { value: "pending", label: `Pending (${pendingCount})` },
+                  { value: "completed", label: `Done (${completedCount})` },
+                ] as const
+              ).map((tab) => (
+                <button
+                  key={tab.value}
+                  type="button"
+                  onClick={() => setStatusFilter(tab.value)}
+                  className={cn(
+                    "px-3 min-h-[34px] max-[760px]:min-h-[38px] rounded-[8px] text-[13px] font-medium transition-colors cursor-pointer whitespace-nowrap",
+                    statusFilter === tab.value
+                      ? "bg-[var(--secondary)] text-white font-semibold"
+                      : "bg-[var(--surface-sub)] text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
+                  )}
+                >
+                  {tab.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            {/* Search input */}
+            <div className="relative flex-1 sm:flex-initial min-w-[160px]">
+              <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-[var(--muted-foreground)] pointer-events-none" />
+              <input
+                type="search"
+                aria-label="Filter tasks"
+                placeholder="Filter tasks…"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                className="w-full rounded-[9px] bg-[var(--input)] border border-[var(--border)] pl-9 pr-3 min-h-[38px] text-[14px] text-[var(--foreground)] placeholder:text-[var(--muted-foreground)] focus:outline-none focus:border-[var(--ring)]"
+              />
+            </div>
+
+            {/* Section filter */}
+            {!defaultSectionId && sections.length > 0 && (
+              <select
+                aria-label="Filter by section"
+                value={sectionFilter}
+                onChange={(e) => setSectionFilter(e.target.value)}
+                className="rounded-[9px] bg-[var(--input)] border border-[var(--border)] px-3 min-h-[38px] text-[14px] text-[var(--foreground)] focus:outline-none focus:border-[var(--ring)] cursor-pointer"
+              >
+                <option value="all">All sections</option>
+                <option value="none">Unassigned</option>
+                {sections.map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {s.name}
+                  </option>
+                ))}
+              </select>
+            )}
+
+            {/* Priority filter */}
+            <select
+              aria-label="Filter by priority"
+              value={priorityFilter}
+              onChange={(e) => setPriorityFilter(e.target.value as TaskPriority | "all")}
+              className="rounded-[9px] bg-[var(--input)] border border-[var(--border)] px-3 min-h-[38px] text-[14px] text-[var(--foreground)] focus:outline-none focus:border-[var(--ring)] cursor-pointer"
+            >
+              <option value="all">Any priority</option>
+              <option value="urgent">Urgent</option>
+              <option value="high">High</option>
+              <option value="medium">Medium</option>
+              <option value="low">Low</option>
+            </select>
+
+            {defaultSectionId && (
+              <button
+                type="button"
+                onClick={() => setIsCreateOpen(true)}
+                className="inline-flex items-center gap-1.5 rounded-[9px] bg-[var(--primary)] hover:bg-[var(--primary-hover)] text-white font-semibold text-[13px] px-3 min-h-[38px] transition-colors cursor-pointer"
+              >
+                <Plus className="w-4 h-4" />
+                <span>Add task</span>
+              </button>
+            )}
+          </div>
+        </div>
+
+        {/* Divided List of Task Rows */}
+        {filteredTasks.length === 0 ? (
+          <div className="border-t border-[var(--border)] pt-2">
+            <TaskEmptyState
+              filtered={isFiltered}
+              onCreate={() => setIsCreateOpen(true)}
             />
-          ))}
+          </div>
+        ) : (
+          <div>
+            {filteredTasks.map((task) => (
+              <TaskCard
+                key={task.id}
+                task={task}
+                onEdit={handleEdit}
+                onDelete={handleDelete}
+                onToggleSuccess={(updatedTask) => {
+                  setTasks((prev) =>
+                    prev.map((t) => (t.id === updatedTask.id ? updatedTask : t))
+                  );
+                  handleMutationSuccess();
+                }}
+              />
+            ))}
+          </div>
+        )}
+
+        {/* Footer Add Row */}
+        <button
+          type="button"
+          onClick={() => setIsCreateOpen(true)}
+          className="border-t border-[var(--border)] w-full flex items-center justify-start gap-2 pt-3.5 pb-0.5 px-[3px] min-h-[44px] text-[14px] text-[var(--muted-foreground)] hover:text-[var(--primary-text)] transition-colors cursor-pointer"
+        >
+          <Plus className="w-[18px] h-[18px]" />
+          <span>Add a task</span>
+        </button>
+      </section>
+
+      {/* Clearly Separated Bulk Action Footer */}
+      {targetTasksCount > 0 && (
+        <div className="flex items-center justify-between gap-3 px-4 py-3 rounded-[14px] border border-[var(--border)] bg-[var(--surface)] text-[13px] text-[var(--muted-foreground)]">
+          <span>
+            Bulk actions apply to all {targetTasksCount} task
+            {targetTasksCount === 1 ? "" : "s"}
+            {currentSectionName ? ` in ${currentSectionName}` : ""}.
+          </span>
+          <button
+            type="button"
+            onClick={() => setIsDeleteAllOpen(true)}
+            className="inline-flex items-center gap-1.5 text-[var(--danger)] hover:underline font-semibold whitespace-nowrap cursor-pointer min-h-[36px] px-2"
+          >
+            <Trash2 className="w-3.5 h-3.5" />
+            <span>Delete all</span>
+          </button>
         </div>
       )}
 

@@ -1,15 +1,15 @@
 "use client";
 
 import * as React from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { SectionDTO } from "@/types";
-import { SectionCard } from "./SectionCard";
 import { SectionModal } from "./SectionModal";
 import { DeleteSectionDialog } from "./DeleteSectionDialog";
 import { SectionEmptyState } from "./SectionEmptyState";
-import { Button } from "@/components/ui/Button";
+import { PageHeader } from "@/components/navigation/PageHeader";
 import { FeatureGuideModal } from "@/components/ui/FeatureGuideModal";
-import { FolderPlus, Search } from "lucide-react";
+import { ChevronRight, Pencil, Plus, Search, Trash2 } from "lucide-react";
 
 export interface SectionListProps {
   initialSections: SectionDTO[];
@@ -20,12 +20,10 @@ export function SectionList({ initialSections }: SectionListProps) {
   const [sections, setSections] = React.useState<SectionDTO[]>(initialSections);
   const [searchQuery, setSearchQuery] = React.useState("");
 
-  // Modal states
   const [isCreateOpen, setIsCreateOpen] = React.useState(false);
   const [editingSection, setEditingSection] = React.useState<SectionDTO | null>(null);
   const [deletingSection, setDeletingSection] = React.useState<SectionDTO | null>(null);
 
-  // Sync with server state changes
   React.useEffect(() => {
     setSections(initialSections);
   }, [initialSections]);
@@ -40,96 +38,150 @@ export function SectionList({ initialSections }: SectionListProps) {
     );
   }, [sections, searchQuery]);
 
-  const handleEdit = (section: SectionDTO) => {
-    setEditingSection(section);
-  };
-
-  const handleDelete = (section: SectionDTO) => {
-    setDeletingSection(section);
-  };
-
   const handleMutationSuccess = () => {
     router.refresh();
   };
 
   return (
-    <div className="space-y-6">
-      {/* Top Action & Search Bar */}
-      <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-4">
-        {/* Search Input */}
-        <div className="relative flex-1 max-w-md">
-          <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-[var(--muted-foreground)] pointer-events-none" />
-          <input
-            type="text"
-            placeholder="Search sections..."
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            className="w-full rounded-xl bg-[var(--input)] border border-[var(--border)] pl-10 pr-4 py-2 text-xs sm:text-sm text-[var(--foreground)] placeholder-[var(--muted-foreground)] focus:outline-none focus:border-[var(--ring)] focus:ring-3 focus:ring-[var(--primary-soft)]"
-          />
+    <div className="space-y-5 max-[760px]:space-y-3.5">
+      <PageHeader
+        title="Sections"
+        subtitle="Group tasks, habits, goals, and activity by focus area"
+        primaryLabel="New section"
+        onPrimary={() => setIsCreateOpen(true)}
+        secondaryActions={
+          <div className="hidden min-[761px]:block">
+            <FeatureGuideModal
+              featureName="Sections"
+              title="How Sections Work"
+              subtitle="Organize your workspace into clear domains."
+              steps={[
+                {
+                  title: "Create Focus Areas",
+                  description: "Group work into buckets like LeetCode, Development, or Personal.",
+                  example: "LeetCode · Development · Personal",
+                },
+                {
+                  title: "Color Coding",
+                  description: "Each section color appears as a dot in Quick Access and as subtle tags on tasks.",
+                },
+                {
+                  title: "Dedicated Detail View",
+                  description: "Click any section to view its tasks, habits, and activity together.",
+                },
+                {
+                  title: "Safe Deletion",
+                  description: "Deleting a section preserves your existing tasks and habits per your backend rules.",
+                },
+              ]}
+            />
+          </div>
+        }
+      />
+
+      {/* Clean Divided Panel */}
+      <section className="bg-[var(--surface)] border border-[var(--border)] rounded-[20px] p-[20px_22px] shadow-[var(--shadow-card)] max-[760px]:rounded-[16px] max-[760px]:p-3.5 space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <h2 className="flex items-center gap-[9px] text-[19px] font-bold tracking-[-0.04em] text-[var(--foreground)] max-[760px]:text-[17px]">
+            <span>Your sections</span>
+            <span className="text-[13px] font-normal text-[var(--muted-foreground)] bg-[var(--surface-sub)] rounded-[8px] px-[7px] py-[3px] tabular-nums">
+              {sections.length}
+            </span>
+          </h2>
+
+          <div className="flex items-center gap-2">
+            <div className="relative flex-1 sm:w-[220px]">
+              <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-[var(--muted-foreground)] pointer-events-none" />
+              <input
+                type="search"
+                aria-label="Search sections"
+                placeholder="Search sections…"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                className="w-full rounded-[9px] bg-[var(--input)] border border-[var(--border)] pl-9 pr-3 min-h-[38px] text-[14px] text-[var(--foreground)] placeholder:text-[var(--muted-foreground)] focus:outline-none focus:border-[var(--ring)]"
+              />
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setIsCreateOpen(true)}
+              aria-label="New section"
+              title="New section"
+              className="w-9 h-[38px] rounded-[10px] bg-[var(--surface-sub)] hover:bg-[var(--surface-hover)] text-[var(--muted-foreground)] hover:text-[var(--foreground)] grid place-items-center transition-colors cursor-pointer shrink-0"
+            >
+              <Plus className="w-[19px] h-[19px]" />
+            </button>
+          </div>
         </div>
 
-        {/* Action Controls: Guide & Create Button */}
-        <div className="flex items-center gap-3">
-          <FeatureGuideModal
-            featureName="Sections"
-            title="How Sections Work"
-            subtitle="Categorize your tasks, habits, and focus logs into organized project workspaces."
-            steps={[
-              {
-                title: "Create Categories for Life Domains",
-                description: "Group your priorities into areas like 'Software Engineering', 'Fitness & Health', or 'Personal Growth'.",
-                example: "Work Projects, Academic Research, Marathon Prep",
-              },
-              {
-                title: "Custom Accent Colors",
-                description: "Assign unique colors to each section to easily spot related tasks across your dashboard and calendar.",
-              },
-              {
-                title: "Dedicated Section Drill-Downs",
-                description: "Click any section card to view its dedicated hub showing only tasks, habits, and focus time for that project.",
-              },
-              {
-                title: "Safe Deletion",
-                description: "Deleting a section preserves all underlying tasks and habits by safely reassigning them to 'General'.",
-              },
-            ]}
-            tip="Create 3-5 high-level sections for maximum clarity without overcomplicating your workflow."
-          />
-
-          <Button
-            onClick={() => setIsCreateOpen(true)}
-            size="md"
-            className="gap-2 shrink-0 shadow-xs"
-          >
-            <FolderPlus className="w-4 h-4" />
-            <span>New Section</span>
-          </Button>
-        </div>
-      </div>
-
-      {/* Grid or Empty State */}
-      {sections.length === 0 ? (
-        <SectionEmptyState onCreate={() => setIsCreateOpen(true)} />
-      ) : filteredSections.length === 0 ? (
-        <div className="text-center py-12 rounded-2xl bg-[var(--surface)] border border-[var(--border)]">
-          <p className="text-xs sm:text-sm text-[var(--muted-foreground)]">
+        {sections.length === 0 ? (
+          <div className="border-t border-[var(--border)] pt-2">
+            <SectionEmptyState onCreate={() => setIsCreateOpen(true)} />
+          </div>
+        ) : filteredSections.length === 0 ? (
+          <p className="py-8 border-t border-[var(--border)] text-center text-[15px] text-[var(--muted-foreground)]">
             No sections match &ldquo;{searchQuery}&rdquo;
           </p>
-        </div>
-      ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
-          {filteredSections.map((section) => (
-            <SectionCard
-              key={section.id}
-              section={section}
-              onEdit={handleEdit}
-              onDelete={handleDelete}
-            />
-          ))}
-        </div>
-      )}
+        ) : (
+          <div>
+            {filteredSections.map((section) => (
+              <div
+                key={section.id}
+                className="flex items-center gap-3.5 py-3.5 border-t border-[var(--border)] group"
+              >
+                <i
+                  className="inline-block w-[12px] h-[12px] rounded-[4px] shrink-0"
+                  style={{ backgroundColor: section.color || "#e78525" }}
+                  aria-hidden="true"
+                />
 
-      {/* Create Section Modal */}
+                <Link
+                  href={`/sections/${section.id}`}
+                  className="flex-1 min-w-0 py-0.5 hover:text-[var(--primary-text)] transition-colors"
+                >
+                  <span className="block text-[15px] font-semibold text-[var(--foreground)] group-hover:text-[var(--primary-text)] truncate">
+                    {section.name}
+                  </span>
+                  {section.description && (
+                    <small className="block text-[12px] text-[var(--muted-foreground)] truncate mt-0.5">
+                      {section.description}
+                    </small>
+                  )}
+                </Link>
+
+                <div className="flex items-center gap-0.5 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => setEditingSection(section)}
+                    aria-label={`Edit ${section.name}`}
+                    title={`Edit ${section.name}`}
+                    className="w-9 h-9 rounded-[9px] grid place-items-center text-[var(--muted-foreground)] hover:bg-[var(--surface-sub)] hover:text-[var(--foreground)] transition-colors cursor-pointer"
+                  >
+                    <Pencil className="w-4 h-4" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setDeletingSection(section)}
+                    aria-label={`Delete ${section.name}`}
+                    title={`Delete ${section.name}`}
+                    className="w-9 h-9 rounded-[9px] grid place-items-center text-[var(--muted-foreground)] hover:bg-[var(--danger-soft)] hover:text-[var(--danger)] transition-colors cursor-pointer"
+                  >
+                    <Trash2 className="w-4 h-4" />
+                  </button>
+                  <Link
+                    href={`/sections/${section.id}`}
+                    aria-label={`Open ${section.name}`}
+                    className="w-9 h-9 rounded-[9px] grid place-items-center text-[var(--muted-foreground)] hover:bg-[var(--surface-sub)] hover:text-[var(--foreground)] transition-colors"
+                  >
+                    <ChevronRight className="w-4 h-4" />
+                  </Link>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </section>
+
       <SectionModal
         isOpen={isCreateOpen}
         onClose={() => setIsCreateOpen(false)}
@@ -140,7 +192,6 @@ export function SectionList({ initialSections }: SectionListProps) {
         }}
       />
 
-      {/* Edit Section Modal */}
       <SectionModal
         isOpen={!!editingSection}
         onClose={() => setEditingSection(null)}
@@ -152,7 +203,6 @@ export function SectionList({ initialSections }: SectionListProps) {
         }}
       />
 
-      {/* Delete Confirmation Dialog */}
       <DeleteSectionDialog
         isOpen={!!deletingSection}
         section={deletingSection}

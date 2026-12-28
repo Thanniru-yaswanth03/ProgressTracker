@@ -28,7 +28,8 @@ export const authConfig: NextAuthConfig = {
         pathname.startsWith("/activities") ||
         pathname.startsWith("/goals") ||
         pathname.startsWith("/history") ||
-        pathname.startsWith("/analytics");
+        pathname.startsWith("/analytics") ||
+        pathname.startsWith("/extension");
 
       const isAuthPage = pathname.startsWith("/login") || pathname.startsWith("/register");
 

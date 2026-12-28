@@ -42,39 +42,47 @@ export function ActivityModal({
   const [fieldErrors, setFieldErrors] = React.useState<Record<string, string[]>>({});
   const [isLoading, setIsLoading] = React.useState(false);
 
+  const initializedForRef = React.useRef<string | null>(null);
+
   React.useEffect(() => {
-    if (isOpen) {
-      if (activity) {
-        setTitle(activity.title);
-        setDescription(activity.description || "");
-        setSectionId(activity.sectionId || "");
-        setDuration(activity.duration || 0);
-        setTags(activity.tags || []);
-        // Format ISO date to YYYY-MM-DDTHH:mm
-        const dateObj = new Date(activity.occurredAt);
-        const tzOffset = dateObj.getTimezoneOffset() * 60000;
-        const localISOTime = new Date(dateObj.getTime() - tzOffset)
-          .toISOString()
-          .slice(0, 16);
-        setOccurredAt(localISOTime);
-      } else {
-        setTitle("");
-        setDescription("");
-        setSectionId(defaultSectionId || (sections[0]?.id || ""));
-        setDuration(30);
-        setTags([]);
-        // Current local time
-        const now = new Date();
-        const tzOffset = now.getTimezoneOffset() * 60000;
-        const localISOTime = new Date(now.getTime() - tzOffset)
-          .toISOString()
-          .slice(0, 16);
-        setOccurredAt(localISOTime);
-      }
-      setTagInput("");
-      setError(null);
-      setFieldErrors({});
+    if (!isOpen) {
+      initializedForRef.current = null;
+      return;
     }
+    const key = activity ? `edit:${activity.id}` : `create:${defaultSectionId || ""}`;
+    if (initializedForRef.current === key) return;
+    initializedForRef.current = key;
+
+    if (activity) {
+      setTitle(activity.title);
+      setDescription(activity.description || "");
+      setSectionId(activity.sectionId || "");
+      setDuration(activity.duration || 0);
+      setTags(activity.tags || []);
+      // Format ISO date to YYYY-MM-DDTHH:mm
+      const dateObj = new Date(activity.occurredAt);
+      const tzOffset = dateObj.getTimezoneOffset() * 60000;
+      const localISOTime = new Date(dateObj.getTime() - tzOffset)
+        .toISOString()
+        .slice(0, 16);
+      setOccurredAt(localISOTime);
+    } else {
+      setTitle("");
+      setDescription("");
+      setSectionId(defaultSectionId || sections[0]?.id || "");
+      setDuration(30);
+      setTags([]);
+      // Current local time
+      const now = new Date();
+      const tzOffset = now.getTimezoneOffset() * 60000;
+      const localISOTime = new Date(now.getTime() - tzOffset)
+        .toISOString()
+        .slice(0, 16);
+      setOccurredAt(localISOTime);
+    }
+    setTagInput("");
+    setError(null);
+    setFieldErrors({});
   }, [isOpen, activity, defaultSectionId, sections]);
 
   const handleAddTag = () => {
