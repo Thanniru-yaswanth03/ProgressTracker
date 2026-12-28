@@ -60,3 +60,8 @@ next-env.d.ts
 .agents/
 .gemini/
 scratch/
+
+# Local design docs & extension release archives
+/docs/
+/extension/*.md
+/extension/*.zip
