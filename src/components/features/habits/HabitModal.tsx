@@ -70,13 +70,14 @@ export function HabitModal({
     } else {
       setTitle("");
       setDescription("");
-      setSectionId(defaultSectionId || sections[0]?.id || "");
+      // PT-04: Never silently default to sections[0]; honor explicit defaultSectionId or unassigned.
+      setSectionId(defaultSectionId || "");
       setFrequency("daily");
       setTargetDays([0, 1, 2, 3, 4, 5, 6]);
     }
     setError(null);
     setFieldErrors({});
-  }, [isOpen, habit, defaultSectionId, sections]);
+  }, [isOpen, habit, defaultSectionId]);
 
   const handleToggleDay = (day: number) => {
     if (targetDays.includes(day)) {

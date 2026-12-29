@@ -49,10 +49,30 @@ export function DayHistoryDetail({
     day: "numeric",
   });
 
+  // PT-02: Deduplicate completed tasks and habits against their linked Activity log
+  // rows using stable source ID (refId), preserving distinct same-title items.
+  const loggedTaskIds = new Set(
+    dayHistory.activities
+      .filter((a) => a.type === "task_completed" && Boolean(a.refId))
+      .map((a) => a.refId as string)
+  );
+  const loggedHabitIds = new Set(
+    dayHistory.activities
+      .filter((a) => a.type === "habit_completed" && Boolean(a.refId))
+      .map((a) => a.refId as string)
+  );
+
+  const unlinkedTasksCompleted = dayHistory.tasksCompleted.filter(
+    (t) => !loggedTaskIds.has(t.id)
+  );
+  const unlinkedHabitsCompleted = dayHistory.habitsCompleted.filter(
+    (h) => !loggedHabitIds.has(h.id)
+  );
+
   const totalEntries =
-    dayHistory.tasksCompleted.length +
-    dayHistory.habitsCompleted.length +
     dayHistory.activities.length +
+    unlinkedTasksCompleted.length +
+    unlinkedHabitsCompleted.length +
     dayHistory.goalsUpdated.length;
 
   return (
@@ -112,7 +132,7 @@ export function DayHistoryDetail({
             );
           })}
 
-          {dayHistory.tasksCompleted.map((task) => (
+          {unlinkedTasksCompleted.map((task) => (
             <div
               key={`task-${task.id}`}
               className="flex items-center gap-3.5 py-3.5 border-t border-[var(--border)]"
@@ -129,7 +149,7 @@ export function DayHistoryDetail({
             </div>
           ))}
 
-          {dayHistory.habitsCompleted.map((habit) => (
+          {unlinkedHabitsCompleted.map((habit) => (
             <div
               key={`habit-${habit.id}`}
               className="flex items-center gap-3.5 py-3.5 border-t border-[var(--border)]"

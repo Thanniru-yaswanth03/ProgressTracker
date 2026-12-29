@@ -4,7 +4,7 @@ import { goalService } from "@/server/services/goal.service";
 import { analyticsService } from "@/server/services/analytics.service";
 import { dashboardService } from "@/server/services/dashboard.service";
 import { sectionService } from "@/server/services/section.service";
-import { formatDateKey } from "@/server/services/streak.service";
+import { formatDateKey, getHourInTimeZone } from "@/server/services/streak.service";
 import { AppError, ValidationError } from "@/lib/errors";
 import {
   AIResponseDTO,
@@ -754,7 +754,7 @@ Return ONLY raw JSON. No markdown backticks wrapping the whole JSON response if 
   async getQuickInsights(userId: string): Promise<AIQuickInsightsDTO> {
     const context = await this.buildUserProgressContext(userId);
 
-    const hour = new Date().getHours();
+    const hour = getHourInTimeZone(new Date());
     let greeting = "Good evening";
     if (hour < 12) greeting = "Good morning";
     else if (hour < 17) greeting = "Good afternoon";
@@ -784,8 +784,10 @@ Return ONLY raw JSON. No markdown backticks wrapping the whole JSON response if 
 
     // Weekly completion highlight
     if (context.weeklyPerformance.totalTasksCompleted7Days > 0) {
+      const tCount = context.weeklyPerformance.totalTasksCompleted7Days;
+      const hCount = context.weeklyPerformance.totalHabitsCompleted7Days;
       highlights.push(
-        `✅ You completed ${context.weeklyPerformance.totalTasksCompleted7Days} tasks and ${context.weeklyPerformance.totalHabitsCompleted7Days} habit check-ins this week.`
+        `✅ You completed ${tCount} ${tCount === 1 ? "task" : "tasks"} and ${hCount} ${hCount === 1 ? "habit check-in" : "habit check-ins"} this week.`
       );
     }
 
@@ -807,7 +809,8 @@ Return ONLY raw JSON. No markdown backticks wrapping the whole JSON response if 
     if (context.tasks.overdue.length > 0) {
       recommendation = `Prioritize completing "${context.tasks.overdue[0].title}" first to clear your overdue backlog.`;
     } else if (context.tasks.dueToday.length > 0) {
-      recommendation = `Focus on completing your ${context.tasks.dueToday.length} task(s) due today.`;
+      const dueCount = context.tasks.dueToday.length;
+      recommendation = `Focus on completing your ${dueCount} ${dueCount === 1 ? "task" : "tasks"} due today.`;
     } else if (bestStreak && !bestStreak.isCompletedToday) {
       recommendation = `Complete "${bestStreak.title}" today to keep your ${bestStreak.currentStreak}-day streak alive.`;
     }

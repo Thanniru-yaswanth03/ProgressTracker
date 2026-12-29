@@ -16,6 +16,7 @@ import { ActivityTimeline } from "@/components/features/activities/ActivityTimel
 import { TaskModal } from "@/components/features/tasks/TaskModal";
 import { BrandMark } from "@/components/navigation/BrandMark";
 import { useTodayFormatted } from "@/components/ui/ClientTime";
+import { useCrossTabSync } from "@/lib/crossTabSync";
 import {
   Search,
   Plus,
@@ -46,6 +47,11 @@ export function DashboardView({ data, sections }: DashboardViewProps) {
   const router = useRouter();
   const [createTaskOpen, setCreateTaskOpen] = React.useState(false);
   const [showMore, setShowMore] = React.useState(false);
+
+  // PT-06: Revalidate dashboard when another tab mutates any domain record or on focus
+  useCrossTabSync(["tasks", "habits", "goals", "activities", "sections"], () => {
+    router.refresh();
+  });
 
   const todayFormatted = useTodayFormatted(data.todayDate);
 

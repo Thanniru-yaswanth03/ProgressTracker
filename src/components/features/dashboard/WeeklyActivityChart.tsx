@@ -43,12 +43,12 @@ export function WeeklyActivityChart({ metrics }: WeeklyActivityChartProps) {
 
           <div className="px-2.5 py-1 rounded-xl bg-[var(--surface-sub)] border border-[var(--border-subtle)] text-xs font-semibold text-sky-700 dark:text-sky-400 flex items-center gap-1.5 shadow-xs">
             <CheckSquare className="w-3.5 h-3.5" />
-            <span>{totalTasks} tasks</span>
+            <span>{totalTasks} {totalTasks === 1 ? "task" : "tasks"}</span>
           </div>
 
           <div className="px-2.5 py-1 rounded-xl bg-[var(--surface-sub)] border border-[var(--border-subtle)] text-xs font-semibold text-amber-700 dark:text-amber-400 flex items-center gap-1.5 shadow-xs">
             <Flame className="w-3.5 h-3.5" />
-            <span>{totalHabits} habits</span>
+            <span>{totalHabits} {totalHabits === 1 ? "habit" : "habits"}</span>
           </div>
         </div>
       </div>
@@ -56,22 +56,33 @@ export function WeeklyActivityChart({ metrics }: WeeklyActivityChartProps) {
       {/* 7-Day Bar Chart Grid */}
       <div className="pt-2">
         <div className="grid grid-cols-7 gap-2 sm:gap-4 items-end h-44 sm:h-52 px-2 pb-2">
-          {metrics.map((day) => {
-            const heightPercent = Math.max(
-              8,
-              Math.min(100, Math.round((day.activityMinutes / maxMinutes) * 100))
-            );
+          {metrics.map((day, idx, arr) => {
+            const heightPercent = day.activityMinutes > 0
+              ? Math.max(8, Math.min(100, Math.round((day.activityMinutes / maxMinutes) * 100)))
+              : 4;
+            const tooltipPos =
+              idx === 0
+                ? "left-0"
+                : idx === arr.length - 1
+                ? "right-0"
+                : "left-1/2 -translate-x-1/2";
 
             return (
               <div
                 key={day.date}
-                className="flex flex-col items-center justify-end h-full group relative"
+                tabIndex={0}
+                className="flex flex-col items-center justify-end h-full min-w-0 group relative focus:outline-none"
               >
-                {/* Hover Details Tooltip Popup */}
-                <div className="opacity-0 group-hover:opacity-100 transition-opacity mb-2 text-[10px] text-center font-bold px-2.5 py-1 rounded-lg bg-[var(--foreground)] text-[var(--background)] pointer-events-none shadow-md shrink-0 z-20 whitespace-nowrap">
+                {/* Hover/Focus Details Tooltip (hidden when inactive to prevent overflow) */}
+                <div
+                  className={cn(
+                    "hidden group-hover:block group-focus-within:block absolute -top-11 text-[10px] text-center font-bold px-2.5 py-1 rounded-lg bg-[var(--foreground)] text-[var(--background)] pointer-events-none shadow-md z-20 whitespace-nowrap",
+                    tooltipPos
+                  )}
+                >
                   <div>{day.activityMinutes} mins focus</div>
                   <div className="opacity-80 text-[9px]">
-                    {day.tasksCompleted} tasks &bull; {day.habitsCompleted} habits
+                    {day.tasksCompleted} {day.tasksCompleted === 1 ? "task" : "tasks"} &bull; {day.habitsCompleted} {day.habitsCompleted === 1 ? "habit" : "habits"}
                   </div>
                 </div>
 

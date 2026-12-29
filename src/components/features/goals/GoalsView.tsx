@@ -10,6 +10,8 @@ import { PageHeader } from "@/components/navigation/PageHeader";
 import { FeatureGuideModal } from "@/components/ui/FeatureGuideModal";
 import { DashboardHero } from "@/components/features/dashboard/DashboardHero";
 import { useTodayFormatted } from "@/components/ui/ClientTime";
+import { broadcastDataChange, useCrossTabSync } from "@/lib/crossTabSync";
+import { useHighlightTarget } from "@/hooks/useHighlightTarget";
 import {
   updateGoalProgressAction,
   toggleGoalPauseAction,
@@ -54,6 +56,22 @@ export function GoalsView({ initialGoals, sections }: GoalsViewProps) {
   React.useEffect(() => {
     setGoals(initialGoals);
   }, [initialGoals]);
+
+  // PT-06: Cross-tab sync + focus revalidation
+  useCrossTabSync(["goals", "sections"], () => {
+    router.refresh();
+  });
+
+  // PT-05: Deep-link highlight reveals paused/completed goals below the fold
+  const highlightedId = useHighlightTarget({
+    entityLabel: "goal",
+    hasRecord: (id) => goals.some((g) => g.id === id),
+    onReveal: () => {
+      setActiveTab("all");
+      setSelectedSection("all");
+      setSearchQuery("");
+    },
+  });
 
   const activeCount = goals.filter((g) => g.status === "in_progress").length;
   const completedCount = goals.filter((g) => g.status === "completed").length;
@@ -107,6 +125,7 @@ export function GoalsView({ initialGoals, sections }: GoalsViewProps) {
           nextVal >= goal.targetValue ? "Goal completed" : "Progress updated",
           `${nextVal} / ${goal.targetValue} ${goal.unit}`
         );
+        broadcastDataChange("goals", "progress", goal.id);
         router.refresh();
       } else {
         toast.error("Failed to update progress", res.error || "Please try again.");
@@ -129,6 +148,7 @@ export function GoalsView({ initialGoals, sections }: GoalsViewProps) {
           res.data.status === "paused" ? "Goal paused" : "Goal resumed",
           `"${goal.title}"`
         );
+        broadcastDataChange("goals", "pause", goal.id);
         router.refresh();
       } else {
         toast.error("Failed to update status", res.error || "Please try again.");
@@ -148,6 +168,7 @@ export function GoalsView({ initialGoals, sections }: GoalsViewProps) {
       if (res.success && res.data) {
         setGoals((prev) => prev.map((g) => (g.id === goal.id ? res.data! : g)));
         toast.success("Goal completed", `"${goal.title}"`);
+        broadcastDataChange("goals", "complete", goal.id);
         router.refresh();
       } else {
         toast.error("Failed to complete goal", res.error || "Please try again.");
@@ -326,9 +347,13 @@ export function GoalsView({ initialGoals, sections }: GoalsViewProps) {
               return (
                 <div
                   key={goal.id}
+                  data-record-id={goal.id}
+                  tabIndex={-1}
                   className={cn(
-                    "py-4 border-t border-[var(--border)] space-y-2.5",
-                    isPaused && "opacity-80"
+                    "py-4 border-t border-[var(--border)] space-y-2.5 rounded-[12px] transition-all duration-300 focus:outline-none",
+                    isPaused && "opacity-80",
+                    highlightedId === goal.id &&
+                      "ring-2 ring-[var(--ring)] bg-[var(--primary-soft)]/50 px-3 -mx-3"
                   )}
                 >
                   <div className="flex items-start justify-between gap-2">
@@ -470,6 +495,7 @@ export function GoalsView({ initialGoals, sections }: GoalsViewProps) {
             savedGoal,
             ...prev.filter((g) => g.id !== savedGoal.id),
           ]);
+          broadcastDataChange("goals", editingGoal ? "edit" : "create", savedGoal.id);
           router.refresh();
         }}
       />
@@ -483,6 +509,7 @@ export function GoalsView({ initialGoals, sections }: GoalsViewProps) {
           setGoals((prev) =>
             prev.map((g) => (g.id === updatedGoal.id ? updatedGoal : g))
           );
+          broadcastDataChange("goals", "progress", updatedGoal.id);
           router.refresh();
         }}
       />
@@ -497,6 +524,7 @@ export function GoalsView({ initialGoals, sections }: GoalsViewProps) {
             setGoals((prev) => prev.filter((g) => g.id !== idToRemove));
           }
           setDeletingGoal(null);
+          broadcastDataChange("goals", "delete", idToRemove);
           router.refresh();
         }}
       />

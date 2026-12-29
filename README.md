@@ -207,6 +207,7 @@ Ensure these environment variables are set (never commit real secrets):
 - `NEXTAUTH_URL` — Exact deployed origin (e.g., `https://progress-tracker-three-pied.vercel.app`)
 - `OPENROUTER_API_KEY` — OpenRouter API key for AI Assistant
 - `OPENROUTER_MODEL` — Model identifier (e.g., `openrouter/free`)
+- `NEXT_PUBLIC_APP_TIMEZONE` *(optional)* — Default IANA calendar timezone for server-side daily grouping across Today, History, Analytics, Habits, and Chrome extension sync (defaults to `Asia/Kolkata`)
 
 After deploying to Vercel, verify `/extension/connect`, `/api/extension/*`, and `/api/focus-timer` are reachable before connecting in **Production** mode.
 

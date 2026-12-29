@@ -49,7 +49,7 @@ export function HabitAnalyticsCard({
             </span>
             <div className="flex items-baseline gap-1.5 mt-0.5">
               <span className="text-lg font-extrabold text-[var(--foreground)]">
-                {streakStats.bestCurrentStreak} days
+                {streakStats.bestCurrentStreak} {streakStats.bestCurrentStreak === 1 ? "day" : "days"}
               </span>
             </div>
             {streakStats.bestCurrentHabitTitle && (
@@ -71,7 +71,7 @@ export function HabitAnalyticsCard({
             </span>
             <div className="flex items-baseline gap-1.5 mt-0.5">
               <span className="text-lg font-extrabold text-[var(--foreground)]">
-                {streakStats.bestLongestStreak} days
+                {streakStats.bestLongestStreak} {streakStats.bestLongestStreak === 1 ? "day" : "days"}
               </span>
             </div>
             {streakStats.bestLongestHabitTitle && (

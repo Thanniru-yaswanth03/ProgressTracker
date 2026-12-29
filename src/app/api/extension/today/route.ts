@@ -6,6 +6,7 @@ import {
 import { dashboardService } from "@/server/services/dashboard.service";
 import { sectionService } from "@/server/services/section.service";
 import { focusTimerService } from "@/server/services/focusTimer.service";
+import { getDayOfWeek } from "@/server/services/streak.service";
 
 export function OPTIONS(req: Request) {
   return extensionOptionsResponse(req);
@@ -32,7 +33,7 @@ export async function GET(req: Request) {
       focusTimerService.getTimer(auth.user.id),
     ]);
 
-    const todayDow = new Date().getDay();
+    const todayDow = getDayOfWeek(dashboard.todayDate);
     const habits = dashboard.activeHabits.map((h) => ({
       ...h,
       isScheduledToday:

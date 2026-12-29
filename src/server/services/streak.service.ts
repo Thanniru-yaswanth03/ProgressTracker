@@ -1,30 +1,82 @@
 import { HabitDayStatus, HabitFrequency, StreakInfo } from "@/types";
 
 /**
- * Pure date utility to convert Date object to YYYY-MM-DD
+ * Default user-facing calendar timezone.
+ * ProgressTracker defaults to Asia/Kolkata (IST) so server-side grouping on UTC hosts
+ * (such as Vercel) agrees with user-local daily boundaries across Activity, History,
+ * Today, Analytics, Habits, and Chrome extension sync.
  */
-export function formatDateKey(date: Date): string {
-  const year = date.getFullYear();
-  const month = String(date.getMonth() + 1).padStart(2, "0");
-  const day = String(date.getDate()).padStart(2, "0");
-  return `${year}-${month}-${day}`;
+export const DEFAULT_TIME_ZONE =
+  process.env.NEXT_PUBLIC_APP_TIMEZONE || "Asia/Kolkata";
+
+const dateKeyFormatters = new Map<string, Intl.DateTimeFormat>();
+
+function getDateKeyFormatter(timeZone: string): Intl.DateTimeFormat {
+  let formatter = dateKeyFormatters.get(timeZone);
+  if (!formatter) {
+    formatter = new Intl.DateTimeFormat("en-CA", {
+      timeZone,
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+    });
+    dateKeyFormatters.set(timeZone, formatter);
+  }
+  return formatter;
 }
 
 /**
- * Adds or subtracts days from a YYYY-MM-DD date string
+ * Pure date utility to convert a Date instant to YYYY-MM-DD in the user's calendar timezone.
+ * Defaults to DEFAULT_TIME_ZONE (Asia/Kolkata).
+ */
+export function formatDateKey(date: Date, timeZone: string = DEFAULT_TIME_ZONE): string {
+  const parts = getDateKeyFormatter(timeZone).formatToParts(date);
+  const year = parts.find((p) => p.type === "year")?.value;
+  const month = parts.find((p) => p.type === "month")?.value;
+  const day = parts.find((p) => p.type === "day")?.value;
+  if (year && month && day) {
+    return `${year}-${month}-${day}`;
+  }
+  // Safe fallback
+  const y = date.getUTCFullYear();
+  const m = String(date.getUTCMonth() + 1).padStart(2, "0");
+  const d = String(date.getUTCDate()).padStart(2, "0");
+  return `${y}-${m}-${d}`;
+}
+
+/**
+ * Returns the hour (0-23) for a Date instant in the user's calendar timezone.
+ */
+export function getHourInTimeZone(date: Date, timeZone: string = DEFAULT_TIME_ZONE): number {
+  const hourStr = new Intl.DateTimeFormat("en-US", {
+    timeZone,
+    hour: "numeric",
+    hour12: false,
+  }).format(date);
+  const parsed = Number(hourStr);
+  return parsed === 24 ? 0 : parsed;
+}
+
+/**
+ * Adds or subtracts calendar days from a YYYY-MM-DD date string using pure UTC arithmetic
+ * (immune to server timezone and DST shifts).
  */
 export function shiftDate(dateStr: string, days: number): string {
-  const date = new Date(`${dateStr}T00:00:00`);
-  date.setDate(date.getDate() + days);
-  return formatDateKey(date);
+  const [year, month, day] = dateStr.split("-").map(Number);
+  const utc = new Date(Date.UTC(year, month - 1, day + days));
+  const y = utc.getUTCFullYear();
+  const m = String(utc.getUTCMonth() + 1).padStart(2, "0");
+  const d = String(utc.getUTCDate()).padStart(2, "0");
+  return `${y}-${m}-${d}`;
 }
 
 /**
  * Gets day of week (0 = Sunday, 1 = Monday, ..., 6 = Saturday) for a YYYY-MM-DD date string
+ * using pure UTC calendar arithmetic.
  */
 export function getDayOfWeek(dateStr: string): number {
-  const date = new Date(`${dateStr}T00:00:00`);
-  return date.getDay();
+  const [year, month, day] = dateStr.split("-").map(Number);
+  return new Date(Date.UTC(year, month - 1, day)).getUTCDay();
 }
 
 /**
@@ -258,13 +310,13 @@ export function buildWeekHistory(
   // Generate 7 days ending with today (i.e. -6, -5, ..., 0)
   for (let i = 6; i >= 0; i--) {
     const d = shiftDate(todayStr, -i);
-    const dateObj = new Date(`${d}T00:00:00`);
-    const dayOfWeek = dateObj.getDay();
+    const [, , dayNum] = d.split("-").map(Number);
+    const dayOfWeek = getDayOfWeek(d);
 
     week.push({
       date: d,
       dayLabel: dayLabels[dayOfWeek],
-      dayNumber: dateObj.getDate(),
+      dayNumber: dayNum,
       isToday: d === todayStr,
       isTargetDay: targetDays.includes(dayOfWeek),
       completed: dateSet.has(d),

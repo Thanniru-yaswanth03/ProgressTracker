@@ -11,6 +11,9 @@ interface GoalAnalyticsCardProps {
 }
 
 export function GoalAnalyticsCard({ goalStats }: GoalAnalyticsCardProps) {
+  // PT-03: Filter to strictly active (in_progress) goals BEFORE slicing/limiting.
+  const activeGoals = goalStats.goals.filter((g) => g.status === "in_progress");
+
   return (
     <Card className="p-5 sm:p-6 space-y-5">
       {/* Header */}
@@ -69,9 +72,9 @@ export function GoalAnalyticsCard({ goalStats }: GoalAnalyticsCardProps) {
           Active Milestone Progress
         </h4>
 
-        {goalStats.goals.length > 0 ? (
+        {activeGoals.length > 0 ? (
           <div className="space-y-2.5">
-            {goalStats.goals.slice(0, 4).map((goal) => (
+            {activeGoals.slice(0, 4).map((goal) => (
               <div
                 key={goal.id}
                 className="p-3 rounded-xl bg-[var(--surface-sub)] border border-[var(--border-subtle)] space-y-1.5 shadow-xs"
@@ -104,9 +107,7 @@ export function GoalAnalyticsCard({ goalStats }: GoalAnalyticsCardProps) {
                   <div
                     className={cn(
                       "h-full rounded-full transition-all duration-500",
-                      goal.status === "completed"
-                        ? "bg-emerald-500"
-                        : "bg-[var(--primary)]"
+                      "bg-[var(--primary)]"
                     )}
                     style={{ width: `${goal.progressPercentage}%` }}
                   />
@@ -116,7 +117,7 @@ export function GoalAnalyticsCard({ goalStats }: GoalAnalyticsCardProps) {
           </div>
         ) : (
           <div className="p-4 text-center text-xs text-[var(--muted-foreground)] bg-[var(--surface-sub)] rounded-xl border border-dashed border-[var(--border)]">
-            No goals tracked yet.
+            No active goals in progress.
           </div>
         )}
       </div>

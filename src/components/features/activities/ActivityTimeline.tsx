@@ -9,6 +9,9 @@ import { ActivityEmptyState } from "./ActivityEmptyState";
 import { PageHeader } from "@/components/navigation/PageHeader";
 import { FeatureGuideModal } from "@/components/ui/FeatureGuideModal";
 import { LocalTime, useIsHydrated, useTodayFormatted } from "@/components/ui/ClientTime";
+import { broadcastDataChange, useCrossTabSync } from "@/lib/crossTabSync";
+import { useHighlightTarget } from "@/hooks/useHighlightTarget";
+import { cn } from "@/lib/utils";
 import {
   CircleCheck,
   NotebookPen,
@@ -55,6 +58,22 @@ export function ActivityTimeline({
   React.useEffect(() => {
     setActivities(initialActivities);
   }, [initialActivities]);
+
+  // PT-06: Cross-tab sync + focus revalidation
+  useCrossTabSync(["activities", "tasks", "habits", "sections"], () => {
+    router.refresh();
+  });
+
+  // PT-05: Deep-link highlight for Activity search results
+  const highlightedId = useHighlightTarget({
+    entityLabel: "activity",
+    hasRecord: (id) => activities.some((a) => a.id === id),
+    onReveal: () => {
+      if (!defaultSectionId) setSectionFilter("all");
+      setTagFilter("all");
+      setSearchQuery("");
+    },
+  });
 
   const allTags = React.useMemo(() => {
     const tags = new Set<string>();
@@ -140,8 +159,17 @@ export function ActivityTimeline({
   const todayFormatted = useTodayFormatted();
 
   const handleMutationSuccess = () => router.refresh();
+  // PT-12: Inside a section detail page, defaultSectionId is the page scope, not a filter
   const isFiltered =
-    sectionFilter !== "all" || tagFilter !== "all" || searchQuery.trim().length > 0;
+    (!defaultSectionId && sectionFilter !== "all") ||
+    tagFilter !== "all" ||
+    searchQuery.trim().length > 0;
+
+  const handleClearFilters = () => {
+    if (!defaultSectionId) setSectionFilter("all");
+    setTagFilter("all");
+    setSearchQuery("");
+  };
 
   return (
     <div className="space-y-5 max-[760px]:space-y-3.5">
@@ -282,7 +310,11 @@ export function ActivityTimeline({
 
         {filteredActivities.length === 0 ? (
           <div className="border-t border-[var(--border)] pt-2">
-            <ActivityEmptyState filtered={isFiltered} onLog={() => setIsLogOpen(true)} />
+            <ActivityEmptyState
+              filtered={isFiltered}
+              onLog={() => setIsLogOpen(true)}
+              onClearFilters={handleClearFilters}
+            />
           </div>
         ) : (
           <div className="space-y-4">
@@ -302,7 +334,13 @@ export function ActivityTimeline({
                     return (
                       <div
                         key={act.id}
-                        className="flex items-center gap-3.5 max-[760px]:gap-2 py-3.5 border-t border-[var(--border)]"
+                        data-record-id={act.id}
+                        tabIndex={-1}
+                        className={cn(
+                          "flex items-center gap-3.5 max-[760px]:gap-2 py-3.5 border-t border-[var(--border)] rounded-[10px] transition-all duration-300 focus:outline-none",
+                          highlightedId === act.id &&
+                            "ring-2 ring-[var(--ring)] bg-[var(--primary-soft)]/50 px-2 -mx-2"
+                        )}
                       >
                         {hasDuration ? (
                           <Timer className="w-[19px] h-[19px] text-[var(--secondary)] shrink-0" />
@@ -368,6 +406,7 @@ export function ActivityTimeline({
             savedActivity,
             ...prev.filter((a) => a.id !== savedActivity.id),
           ]);
+          broadcastDataChange("activities", "create", savedActivity.id);
           handleMutationSuccess();
         }}
       />
@@ -382,6 +421,7 @@ export function ActivityTimeline({
           setActivities((prev) =>
             prev.map((a) => (a.id === savedActivity.id ? savedActivity : a))
           );
+          broadcastDataChange("activities", "edit", savedActivity.id);
           handleMutationSuccess();
         }}
       />
@@ -396,6 +436,7 @@ export function ActivityTimeline({
             setActivities((prev) => prev.filter((a) => a.id !== idToRemove));
           }
           setDeletingActivity(null);
+          broadcastDataChange("activities", "delete", idToRemove);
           handleMutationSuccess();
         }}
       />

@@ -11,6 +11,8 @@ import { TaskEmptyState } from "./TaskEmptyState";
 import { PageHeader } from "@/components/navigation/PageHeader";
 import { FeatureGuideModal } from "@/components/ui/FeatureGuideModal";
 import { useTodayFormatted } from "@/components/ui/ClientTime";
+import { broadcastDataChange, useCrossTabSync } from "@/lib/crossTabSync";
+import { useHighlightTarget } from "@/hooks/useHighlightTarget";
 import { Plus, Search, Trash2, CheckSquare, Clock, CheckCircle2 } from "lucide-react";
 import { cn } from "@/lib/utils";
 
@@ -46,6 +48,23 @@ export function TaskList({
     setTasks(initialTasks);
   }, [initialTasks]);
 
+  // PT-06: Cross-tab sync + focus revalidation (zero polling; protects open modal forms)
+  useCrossTabSync(["tasks", "sections"], () => {
+    router.refresh();
+  });
+
+  // PT-05: Reveal, scroll, focus, and briefly highlight exact search result
+  const highlightedId = useHighlightTarget({
+    entityLabel: "task",
+    hasRecord: (id) => tasks.some((t) => t.id === id),
+    onReveal: () => {
+      setStatusFilter("all");
+      setPriorityFilter("all");
+      if (!defaultSectionId) setSectionFilter("all");
+      setSearchQuery("");
+    },
+  });
+
   const filteredTasks = React.useMemo(() => {
     return tasks.filter((task) => {
       if (statusFilter !== "all" && task.status !== statusFilter) return false;
@@ -72,7 +91,8 @@ export function TaskList({
   const handleEdit = (task: TaskDTO) => setEditingTask(task);
   const handleDelete = (task: TaskDTO) => setDeletingTask(task);
 
-  const handleMutationSuccess = () => {
+  const handleMutationSuccess = (action = "update", id?: string) => {
+    broadcastDataChange("tasks", action, id);
     router.refresh();
   };
 
@@ -91,11 +111,19 @@ export function TaskList({
     ? tasks.filter((t) => t.sectionId === defaultSectionId).length
     : tasks.length;
 
+  // PT-12: Distinguish genuine empty section/collection from active user filters
   const isFiltered =
     statusFilter !== "all" ||
-    sectionFilter !== "all" ||
+    (!defaultSectionId && sectionFilter !== "all") ||
     priorityFilter !== "all" ||
     searchQuery.trim().length > 0;
+
+  const handleClearFilters = () => {
+    setStatusFilter("all");
+    if (!defaultSectionId) setSectionFilter("all");
+    setPriorityFilter("all");
+    setSearchQuery("");
+  };
 
   const todayFormatted = useTodayFormatted();
 
@@ -271,23 +299,34 @@ export function TaskList({
             <TaskEmptyState
               filtered={isFiltered}
               onCreate={() => setIsCreateOpen(true)}
+              onClearFilters={handleClearFilters}
             />
           </div>
         ) : (
           <div>
             {filteredTasks.map((task) => (
-              <TaskCard
+              <div
                 key={task.id}
-                task={task}
-                onEdit={handleEdit}
-                onDelete={handleDelete}
-                onToggleSuccess={(updatedTask) => {
-                  setTasks((prev) =>
-                    prev.map((t) => (t.id === updatedTask.id ? updatedTask : t))
-                  );
-                  handleMutationSuccess();
-                }}
-              />
+                data-record-id={task.id}
+                tabIndex={-1}
+                className={cn(
+                  "rounded-[10px] transition-all duration-300 focus:outline-none",
+                  highlightedId === task.id &&
+                    "ring-2 ring-[var(--ring)] bg-[var(--primary-soft)]/50 px-1.5 -mx-1.5"
+                )}
+              >
+                <TaskCard
+                  task={task}
+                  onEdit={handleEdit}
+                  onDelete={handleDelete}
+                  onToggleSuccess={(updatedTask) => {
+                    setTasks((prev) =>
+                      prev.map((t) => (t.id === updatedTask.id ? updatedTask : t))
+                    );
+                    handleMutationSuccess("toggle", updatedTask.id);
+                  }}
+                />
+              </div>
             ))}
           </div>
         )}
@@ -331,7 +370,7 @@ export function TaskList({
         onSuccess={(savedTask) => {
           setIsCreateOpen(false);
           setTasks((prev) => [savedTask, ...prev.filter((t) => t.id !== savedTask.id)]);
-          handleMutationSuccess();
+          handleMutationSuccess("create", savedTask.id);
         }}
       />
 
@@ -344,7 +383,7 @@ export function TaskList({
         onSuccess={(savedTask) => {
           setEditingTask(null);
           setTasks((prev) => prev.map((t) => (t.id === savedTask.id ? savedTask : t)));
-          handleMutationSuccess();
+          handleMutationSuccess("edit", savedTask.id);
         }}
       />
 
@@ -359,7 +398,7 @@ export function TaskList({
             setTasks((prev) => prev.filter((t) => t.id !== idToRemove));
           }
           setDeletingTask(null);
-          handleMutationSuccess();
+          handleMutationSuccess("delete", idToRemove);
         }}
       />
 
@@ -377,7 +416,7 @@ export function TaskList({
             setTasks([]);
           }
           setIsDeleteAllOpen(false);
-          handleMutationSuccess();
+          handleMutationSuccess("bulk-delete");
         }}
       />
     </div>

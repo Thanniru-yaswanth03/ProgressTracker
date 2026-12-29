@@ -67,12 +67,12 @@ export function DeleteConfirmDialog({
       <div className="space-y-4 pt-1 text-left">
         {/* Destructive Warning Box */}
         <div className="flex items-start gap-3 p-3.5 rounded-xl bg-rose-500/10 border border-rose-500/25 text-rose-700 dark:text-rose-300 text-xs leading-relaxed">
-          <AlertTriangle className="w-4 h-4 text-rose-600 dark:text-rose-400 shrink-0 mt-0.5" />
-          <div className="space-y-1 flex-1">
-            <p>
+          <AlertTriangle className="w-4 h-4 text-rose-600 dark:text-rose-400 shrink-0 mt-0.5" aria-hidden="true" />
+          <div className="space-y-1 flex-1 min-w-0">
+            <p className="break-words [overflow-wrap:anywhere]">
               Are you sure you want to delete{" "}
               {itemName ? (
-                <span className="font-bold text-[var(--foreground)]">
+                <span className="font-bold text-[var(--foreground)] break-words [overflow-wrap:anywhere]">
                   &ldquo;{itemName}&rdquo;
                 </span>
               ) : (
@@ -81,7 +81,7 @@ export function DeleteConfirmDialog({
               ?
             </p>
             {warningText && (
-              <p className="text-[11px] opacity-90 text-rose-800 dark:text-rose-300">
+              <p className="text-[11px] opacity-90 text-rose-800 dark:text-rose-300 break-words [overflow-wrap:anywhere]">
                 {warningText}
               </p>
             )}

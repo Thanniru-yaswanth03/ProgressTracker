@@ -14,6 +14,7 @@ interface GoalFormModalProps {
   onClose: () => void;
   sections: SectionDTO[];
   initialGoal?: GoalDTO | null;
+  defaultSectionId?: string | null;
   onSuccess?: (goal: GoalDTO) => void;
 }
 
@@ -33,6 +34,7 @@ export function GoalFormModal({
   onClose,
   sections,
   initialGoal,
+  defaultSectionId,
   onSuccess,
 }: GoalFormModalProps) {
   const router = useRouter();
@@ -52,36 +54,45 @@ export function GoalFormModal({
   const [fieldErrors, setFieldErrors] = React.useState<Record<string, string[]>>({});
 
   const isEdit = !!initialGoal;
+  const initializedForRef = React.useRef<string | null>(null);
 
   React.useEffect(() => {
-    if (isOpen) {
-      if (initialGoal) {
-        setTitle(initialGoal.title);
-        setDescription(initialGoal.description || "");
-        setSectionId(initialGoal.sectionId || "none");
-        setTargetValue(initialGoal.targetValue);
-        setCurrentValue(initialGoal.currentValue);
-        setUnit(initialGoal.unit || "problems");
-        setStatus(initialGoal.status);
-        if (initialGoal.targetDate) {
-          setTargetDate(initialGoal.targetDate.split("T")[0]);
-        } else {
-          setTargetDate("");
-        }
-      } else {
-        setTitle("");
-        setDescription("");
-        setSectionId("none");
-        setTargetValue(100);
-        setCurrentValue(0);
-        setUnit("problems");
-        setTargetDate("");
-        setStatus("in_progress");
-      }
-      setErrorMsg(null);
-      setFieldErrors({});
+    if (!isOpen) {
+      initializedForRef.current = null;
+      return;
     }
-  }, [initialGoal, isOpen]);
+    // PT-06: Guard against resetting unsaved form state during background refresh
+    const key = initialGoal ? `edit:${initialGoal.id}` : `create:${defaultSectionId || ""}`;
+    if (initializedForRef.current === key) return;
+    initializedForRef.current = key;
+
+    if (initialGoal) {
+      setTitle(initialGoal.title);
+      setDescription(initialGoal.description || "");
+      setSectionId(initialGoal.sectionId || "none");
+      setTargetValue(initialGoal.targetValue);
+      setCurrentValue(initialGoal.currentValue);
+      setUnit(initialGoal.unit || "problems");
+      setStatus(initialGoal.status);
+      if (initialGoal.targetDate) {
+        setTargetDate(initialGoal.targetDate.split("T")[0]);
+      } else {
+        setTargetDate("");
+      }
+    } else {
+      setTitle("");
+      setDescription("");
+      // PT-04: Inherit active section when inside a section page, else explicitly "none"
+      setSectionId(defaultSectionId || "none");
+      setTargetValue(100);
+      setCurrentValue(0);
+      setUnit("problems");
+      setTargetDate("");
+      setStatus("in_progress");
+    }
+    setErrorMsg(null);
+    setFieldErrors({});
+  }, [initialGoal, isOpen, defaultSectionId]);
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();

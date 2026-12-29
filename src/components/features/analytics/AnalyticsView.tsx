@@ -84,9 +84,9 @@ export function AnalyticsView({ analytics }: AnalyticsViewProps) {
 
       {/* Slim 3-Column Summary Strip */}
       <div className="grid grid-cols-3 border border-[var(--border)] bg-[var(--surface)] rounded-[16px] overflow-hidden shadow-[var(--shadow-card)]">
-        <div className="flex items-center gap-3 px-[22px] py-[18px] text-[14px] text-[var(--muted-foreground)] max-[760px]:flex-col max-[760px]:gap-[3px] max-[760px]:py-3.5 max-[760px]:px-2 max-[760px]:text-[12px]">
-          <CalendarDays className="w-5 h-5 text-[var(--secondary)] shrink-0 max-[760px]:hidden" />
-          <span className="truncate">Consistency (30d)</span>
+        <div className="flex items-center gap-3 px-[22px] py-[18px] text-[14px] text-[var(--muted-foreground)] max-[760px]:flex-col max-[760px]:gap-[3px] max-[760px]:py-3.5 max-[760px]:px-2 max-[760px]:text-[12px] min-w-0">
+          <CalendarDays className="w-5 h-5 text-[var(--secondary)] shrink-0 max-[900px]:hidden" aria-hidden="true" />
+          <span className="leading-tight text-center max-[760px]:text-[11px] min-[761px]:text-left">Consistency (30d)</span>
           <b className="ml-auto text-[19px] font-bold text-[var(--foreground)] tabular-nums max-[760px]:ml-0 max-[760px]:text-[17px]">
             {activeDaysStats.consistencyScore}%
           </b>

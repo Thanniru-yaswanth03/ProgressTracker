@@ -143,9 +143,9 @@ export function OverviewCharts({
       {/* Chart Visualizer */}
       {timeframeTab === "weekly" ? (
         /* 7-Day Chart */
-        <div className="space-y-4">
-          <div className="h-44 flex items-end justify-between gap-2 pt-6 pb-2">
-            {weeklyOverview.days.map((day) => {
+        <div className="space-y-4 min-w-0">
+          <div className="h-44 flex items-end justify-between gap-2 max-[360px]:gap-1 pt-6 pb-2 min-w-0">
+            {weeklyOverview.days.map((day, idx, arr) => {
               let val = 0;
               let max = 1;
               let barColor = "bg-emerald-500";
@@ -168,25 +168,38 @@ export function OverviewCharts({
                 label = `${val}`;
               }
 
-              const heightPercent = Math.max(8, Math.round((val / max) * 100));
+              const heightPercent = val > 0 ? Math.max(8, Math.round((val / max) * 100)) : 4;
+              const tooltipPos =
+                idx === 0
+                  ? "left-0"
+                  : idx === arr.length - 1
+                  ? "right-0"
+                  : "left-1/2 -translate-x-1/2";
 
               return (
                 <div
                   key={day.date}
-                  className="flex-1 flex flex-col items-center justify-end h-full group relative"
+                  tabIndex={0}
+                  aria-label={`${day.dayLabel} (${day.date}): ${label}`}
+                  className="flex-1 min-w-0 flex flex-col items-center justify-end h-full group relative focus:outline-none"
                 >
-                  {/* Tooltip on hover */}
-                  <div className="absolute -top-8 px-2 py-1 rounded-md bg-[var(--foreground)] text-[var(--background)] text-[10px] font-bold whitespace-nowrap opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none z-20 shadow-md">
+                  {/* PT-09: Hidden when inactive & clamped at edges so page never overflows */}
+                  <div
+                    className={cn(
+                      "hidden group-hover:block group-focus-within:block absolute -top-7 px-2 py-1 rounded-md bg-[var(--foreground)] text-[var(--background)] text-[10px] font-bold whitespace-nowrap pointer-events-none z-20 shadow-md",
+                      tooltipPos
+                    )}
+                  >
                     {day.dayLabel} ({day.date}): {label}
                   </div>
 
                   {/* Value label above bar */}
-                  <span className="text-[10px] font-bold text-[var(--muted-foreground)] mb-1 opacity-80 group-hover:text-[var(--foreground)] transition-colors">
+                  <span className="text-[10px] font-bold text-[var(--muted-foreground)] mb-1 opacity-80 group-hover:text-[var(--foreground)] transition-colors tabular-nums">
                     {val > 0 ? label : "0"}
                   </span>
 
                   {/* Bar */}
-                  <div className="w-full max-w-[36px] bg-[var(--surface-sub)] rounded-xl overflow-hidden p-0.5 border border-[var(--border-subtle)] flex items-end">
+                  <div className="w-full max-w-[36px] flex-1 min-h-[16px] bg-[var(--surface-sub)] rounded-xl overflow-hidden p-0.5 border border-[var(--border-subtle)] flex items-end">
                     <div
                       className={cn("w-full rounded-lg transition-all duration-500 shadow-xs", barColor)}
                       style={{ height: `${heightPercent}%` }}
@@ -223,7 +236,7 @@ export function OverviewCharts({
                 Tasks Completed
               </span>
               <span className="text-sm sm:text-base font-extrabold text-sky-600 dark:text-sky-400 mt-0.5 block">
-                {weeklyOverview.totalTasksCompleted} tasks
+                {weeklyOverview.totalTasksCompleted} {weeklyOverview.totalTasksCompleted === 1 ? "task" : "tasks"}
               </span>
             </div>
             <div className="p-3 rounded-xl bg-[var(--surface-sub)] border border-[var(--border-subtle)] shadow-xs">
@@ -231,7 +244,7 @@ export function OverviewCharts({
                 Habits Logged
               </span>
               <span className="text-sm sm:text-base font-extrabold text-amber-600 dark:text-amber-400 mt-0.5 block">
-                {weeklyOverview.totalHabitsCompleted} check-ins
+                {weeklyOverview.totalHabitsCompleted} {weeklyOverview.totalHabitsCompleted === 1 ? "check-in" : "check-ins"}
               </span>
             </div>
             <div className="p-3 rounded-xl bg-[var(--surface-sub)] border border-[var(--border-subtle)] shadow-xs">
@@ -246,9 +259,9 @@ export function OverviewCharts({
         </div>
       ) : (
         /* 4-Week Monthly Chart */
-        <div className="space-y-4">
-          <div className="h-44 flex items-end justify-between gap-4 pt-6 pb-2">
-            {monthlyOverview.weekTrends.map((wt) => {
+        <div className="space-y-4 min-w-0">
+          <div className="h-44 flex items-end justify-between gap-4 max-[360px]:gap-2 pt-6 pb-2 min-w-0">
+            {monthlyOverview.weekTrends.map((wt, idx, arr) => {
               let val = 0;
               let max = 1;
               let barColor = "bg-emerald-500";
@@ -263,30 +276,43 @@ export function OverviewCharts({
                 val = wt.tasksCompleted;
                 max = maxMonthlyTasks;
                 barColor = "bg-gradient-to-t from-sky-600 to-sky-400";
-                label = `${val} tasks`;
+                label = `${val} ${val === 1 ? "task" : "tasks"}`;
               } else {
                 val = wt.habitsCompleted;
                 max = maxMonthlyHabits;
                 barColor = "bg-gradient-to-t from-amber-600 to-amber-400";
-                label = `${val} logs`;
+                label = `${val} ${val === 1 ? "log" : "logs"}`;
               }
 
-              const heightPercent = Math.max(8, Math.round((val / max) * 100));
+              const heightPercent = val > 0 ? Math.max(8, Math.round((val / max) * 100)) : 4;
+              const tooltipPos =
+                idx === 0
+                  ? "left-0"
+                  : idx === arr.length - 1
+                  ? "right-0"
+                  : "left-1/2 -translate-x-1/2";
 
               return (
                 <div
                   key={wt.weekLabel}
-                  className="flex-1 flex flex-col items-center justify-end h-full group relative"
+                  tabIndex={0}
+                  aria-label={`${wt.weekLabel} (${wt.startDate} to ${wt.endDate}): ${label}`}
+                  className="flex-1 min-w-0 flex flex-col items-center justify-end h-full group relative focus:outline-none"
                 >
-                  <div className="absolute -top-8 px-2 py-1 rounded-md bg-[var(--foreground)] text-[var(--background)] text-[10px] font-bold whitespace-nowrap opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none z-20 shadow-md">
+                  <div
+                    className={cn(
+                      "hidden group-hover:block group-focus-within:block absolute -top-7 px-2 py-1 rounded-md bg-[var(--foreground)] text-[var(--background)] text-[10px] font-bold whitespace-nowrap pointer-events-none z-20 shadow-md",
+                      tooltipPos
+                    )}
+                  >
                     {wt.startDate} to {wt.endDate}: {label}
                   </div>
 
-                  <span className="text-[10px] font-bold text-[var(--muted-foreground)] mb-1 opacity-80 group-hover:text-[var(--foreground)] transition-colors">
+                  <span className="text-[10px] font-bold text-[var(--muted-foreground)] mb-1 opacity-80 group-hover:text-[var(--foreground)] transition-colors tabular-nums truncate max-w-full">
                     {val > 0 ? label : "0"}
                   </span>
 
-                  <div className="w-full max-w-[56px] bg-[var(--surface-sub)] rounded-xl overflow-hidden p-0.5 border border-[var(--border-subtle)] flex items-end">
+                  <div className="w-full max-w-[56px] flex-1 min-h-[16px] bg-[var(--surface-sub)] rounded-xl overflow-hidden p-0.5 border border-[var(--border-subtle)] flex items-end">
                     <div
                       className={cn("w-full rounded-lg transition-all duration-500 shadow-xs", barColor)}
                       style={{ height: `${heightPercent}%` }}
@@ -317,7 +343,7 @@ export function OverviewCharts({
                 Tasks Completed
               </span>
               <span className="text-sm sm:text-base font-extrabold text-sky-600 dark:text-sky-400 mt-0.5 block">
-                {monthlyOverview.totalTasksCompleted} tasks
+                {monthlyOverview.totalTasksCompleted} {monthlyOverview.totalTasksCompleted === 1 ? "task" : "tasks"}
               </span>
             </div>
             <div className="p-3 rounded-xl bg-[var(--surface-sub)] border border-[var(--border-subtle)] shadow-xs">
@@ -325,7 +351,7 @@ export function OverviewCharts({
                 Habits Logged
               </span>
               <span className="text-sm sm:text-base font-extrabold text-amber-600 dark:text-amber-400 mt-0.5 block">
-                {monthlyOverview.totalHabitsCompleted} check-ins
+                {monthlyOverview.totalHabitsCompleted} {monthlyOverview.totalHabitsCompleted === 1 ? "check-in" : "check-ins"}
               </span>
             </div>
             <div className="p-3 rounded-xl bg-[var(--surface-sub)] border border-[var(--border-subtle)] shadow-xs">

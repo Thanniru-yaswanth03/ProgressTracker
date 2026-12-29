@@ -9,6 +9,8 @@ import { HabitEmptyState } from "./HabitEmptyState";
 import { PageHeader } from "@/components/navigation/PageHeader";
 import { FeatureGuideModal } from "@/components/ui/FeatureGuideModal";
 import { useTodayFormatted } from "@/components/ui/ClientTime";
+import { broadcastDataChange, useCrossTabSync } from "@/lib/crossTabSync";
+import { useHighlightTarget } from "@/hooks/useHighlightTarget";
 import { toggleHabitLogAction, archiveHabitAction } from "@/server/actions/habit.actions";
 import { useToast } from "@/components/providers/ToastProvider";
 import {
@@ -62,6 +64,27 @@ export function HabitList({
   React.useEffect(() => {
     setHabits(initialHabits);
   }, [initialHabits]);
+
+  // PT-06: Cross-tab sync + focus revalidation
+  useCrossTabSync(["habits", "sections"], () => {
+    router.refresh();
+  });
+
+  // PT-05: Deep-link highlight & auto-switch to archived tab when needed
+  const highlightedId = useHighlightTarget({
+    entityLabel: "habit",
+    hasRecord: (id) => habits.some((h) => h.id === id),
+    onReveal: (id, tabParam) => {
+      const target = habits.find((h) => h.id === id);
+      if (tabParam === "archived" || target?.archived) {
+        setTab("archived");
+      } else {
+        setTab("active");
+      }
+      if (!defaultSectionId) setSectionFilter("all");
+      setSearchQuery("");
+    },
+  });
 
   const activeHabits = habits.filter((h) => !h.archived);
   const archivedCount = habits.length - activeHabits.length;
@@ -151,6 +174,7 @@ export function HabitList({
         toast.success(
           res.data.completed ? `${habit.title} checked` : `${habit.title} unchecked`
         );
+        broadcastDataChange("habits", "log", habit.id);
         router.refresh();
       }
     } catch {
@@ -173,6 +197,7 @@ export function HabitList({
           willArchive ? "Habit archived" : "Habit restored",
           `"${habit.title}"`
         );
+        broadcastDataChange("habits", willArchive ? "archive" : "restore", habit.id);
         router.refresh();
       } else {
         toast.error("Failed to update habit", res.error || "Please try again.");
@@ -457,8 +482,18 @@ export function HabitList({
         {filteredHabits.length === 0 ? (
           <div className="border-t border-[var(--border)] pt-2">
             <HabitEmptyState
-              filtered={tab === "archived" || sectionFilter !== "all" || searchQuery.trim().length > 0}
+              filtered={
+                tab === "archived"
+                  ? archivedCount > 0 && searchQuery.trim().length > 0
+                  : (!defaultSectionId && sectionFilter !== "all") ||
+                    searchQuery.trim().length > 0
+              }
               onCreate={() => setIsCreateOpen(true)}
+              onClearFilters={() => {
+                setTab("active");
+                if (!defaultSectionId) setSectionFilter("all");
+                setSearchQuery("");
+              }}
             />
           </div>
         ) : (
@@ -469,9 +504,13 @@ export function HabitList({
               return (
                 <div
                   key={habit.id}
+                  data-record-id={habit.id}
+                  tabIndex={-1}
                   className={cn(
-                    "flex items-center gap-3 min-h-[64px] border-t border-[var(--border)] py-2 max-[760px]:gap-2",
-                    habit.archived && "opacity-75"
+                    "flex items-center gap-3 min-h-[64px] border-t border-[var(--border)] py-2 max-[760px]:gap-2 rounded-[10px] transition-all duration-300 focus:outline-none",
+                    habit.archived && "opacity-75",
+                    highlightedId === habit.id &&
+                      "ring-2 ring-[var(--ring)] bg-[var(--primary-soft)]/50 px-2 -mx-2"
                   )}
                 >
                   <Repeat2 className="w-4 h-4 text-[var(--secondary)] shrink-0" />
@@ -554,6 +593,7 @@ export function HabitList({
         onSuccess={(savedHabit) => {
           setIsCreateOpen(false);
           setHabits((prev) => [savedHabit, ...prev.filter((h) => h.id !== savedHabit.id)]);
+          broadcastDataChange("habits", "create", savedHabit.id);
           handleMutationSuccess();
         }}
       />
@@ -566,6 +606,7 @@ export function HabitList({
         onSuccess={(savedHabit) => {
           setEditingHabit(null);
           setHabits((prev) => prev.map((h) => (h.id === savedHabit.id ? savedHabit : h)));
+          broadcastDataChange("habits", "edit", savedHabit.id);
           handleMutationSuccess();
         }}
       />
@@ -580,6 +621,7 @@ export function HabitList({
             setHabits((prev) => prev.filter((h) => h.id !== idToRemove));
           }
           setDeletingHabit(null);
+          broadcastDataChange("habits", "delete", idToRemove);
           handleMutationSuccess();
         }}
       />

@@ -69,7 +69,8 @@ export function ActivityModal({
     } else {
       setTitle("");
       setDescription("");
-      setSectionId(defaultSectionId || sections[0]?.id || "");
+      // PT-04: Never silently default to sections[0]; honor explicit defaultSectionId or unassigned.
+      setSectionId(defaultSectionId || "");
       setDuration(30);
       setTags([]);
       // Current local time
@@ -83,7 +84,7 @@ export function ActivityModal({
     setTagInput("");
     setError(null);
     setFieldErrors({});
-  }, [isOpen, activity, defaultSectionId, sections]);
+  }, [isOpen, activity, defaultSectionId]);
 
   const handleAddTag = () => {
     const trimmed = tagInput.trim().toLowerCase().replace(/^[#,]+|[#,]+$/g, "");
@@ -233,32 +234,30 @@ export function ActivityModal({
           </div>
         )}
 
-        {/* Duration & Presets */}
-        <div className="space-y-1.5 text-left">
-          <div className="flex items-center justify-between">
-            <label
-              htmlFor="activity-duration"
-              className="block text-xs font-semibold uppercase tracking-wider text-[var(--muted-foreground)] flex items-center gap-1.5"
-            >
-              <Clock className="w-3.5 h-3.5 text-sky-500" />
-              <span>Duration (Minutes)</span>
-            </label>
-            <div className="flex items-center gap-1">
-              {[15, 30, 45, 60, 90].map((mins) => (
-                <button
-                  key={mins}
-                  type="button"
-                  onClick={() => setDuration(mins)}
-                  className={`px-2 py-0.5 rounded-lg text-[10px] font-semibold border transition-all cursor-pointer ${
-                    duration === mins
-                      ? "bg-sky-500/20 text-sky-700 dark:text-sky-300 border-sky-500/40 font-bold"
-                      : "bg-[var(--surface-sub)] border-[var(--border)] text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
-                  }`}
-                >
-                  {mins}m
-                </button>
-              ))}
-            </div>
+        {/* Duration & Presets (PT-08: stacked & wrapping cleanly at 320px) */}
+        <div className="space-y-2 text-left">
+          <label
+            htmlFor="activity-duration"
+            className="block text-xs font-semibold uppercase tracking-wider text-[var(--muted-foreground)] flex items-center gap-1.5"
+          >
+            <Clock className="w-3.5 h-3.5 text-sky-500 shrink-0" aria-hidden="true" />
+            <span>Duration (Minutes)</span>
+          </label>
+          <div className="flex flex-wrap items-center gap-1.5">
+            {[15, 30, 45, 60, 90].map((mins) => (
+              <button
+                key={mins}
+                type="button"
+                onClick={() => setDuration(mins)}
+                className={`px-2.5 min-h-[32px] rounded-lg text-xs font-semibold border transition-all cursor-pointer ${
+                  duration === mins
+                    ? "bg-sky-500/20 text-sky-700 dark:text-sky-300 border-sky-500/40 font-bold"
+                    : "bg-[var(--surface-sub)] border-[var(--border)] text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
+                }`}
+              >
+                {mins}m
+              </button>
+            ))}
           </div>
           <input
             id="activity-duration"

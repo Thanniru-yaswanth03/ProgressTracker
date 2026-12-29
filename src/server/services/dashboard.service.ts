@@ -3,7 +3,7 @@ import { taskService } from "@/server/services/task.service";
 import { habitService } from "@/server/services/habit.service";
 import { activityService } from "@/server/services/activity.service";
 import { goalService } from "@/server/services/goal.service";
-import { formatDateKey, shiftDate } from "@/server/services/streak.service";
+import { formatDateKey, getDayOfWeek, shiftDate } from "@/server/services/streak.service";
 import { HabitLog } from "@/models/HabitLog";
 import { Habit } from "@/models/Habit";
 import { Task } from "@/models/Task";
@@ -27,7 +27,7 @@ export const dashboardService = {
     await connectDB();
     const userObjectId = new mongoose.Types.ObjectId(userId);
     const todayDate = formatDateKey(new Date());
-    const todayDayOfWeek = new Date().getDay(); // 0 = Sun, 1 = Mon...
+    const todayDayOfWeek = getDayOfWeek(todayDate); // 0 = Sun, 1 = Mon...
 
     // 1. Concurrently fetch domain entities
     const [allTasks, activeHabits, recentActivities, goals] = await Promise.all([
@@ -92,7 +92,8 @@ export const dashboardService = {
       past7Dates.push(shiftDate(todayDate, -i));
     }
 
-    const startDate = new Date(`${past7Dates[0]}T00:00:00.000Z`);
+    // Pad query window by 1 day so late-night/early-morning IST timestamps are always fetched
+    const startDate = new Date(`${shiftDate(past7Dates[0], -1)}T00:00:00.000Z`);
 
     // Concurrently query week aggregations from MongoDB
     const [weekLogs, weekCompletedTasks, weekActivities] = await Promise.all([
@@ -137,9 +138,8 @@ export const dashboardService = {
     });
 
     const weeklyMetrics: WeeklyDayMetric[] = past7Dates.map((dateStr) => {
-      const [year, month, day] = dateStr.split("-").map(Number);
-      const d = new Date(year, month - 1, day);
-      const dayLabel = DAY_NAMES[d.getDay()];
+      const [, , day] = dateStr.split("-").map(Number);
+      const dayLabel = DAY_NAMES[getDayOfWeek(dateStr)];
 
       return {
         date: dateStr,
@@ -183,24 +183,30 @@ export const dashboardService = {
     await connectDB();
     const userObjectId = new mongoose.Types.ObjectId(userId);
     const todayDate = formatDateKey(new Date());
-    const startOfToday = new Date(`${todayDate}T00:00:00.000Z`);
+    const paddedStart = new Date(`${shiftDate(todayDate, -1)}T00:00:00.000Z`);
 
-    const [sectionsCount, tasksCount, habitsCount, goalsCount] = await Promise.all([
+    const [sectionsCount, pendingTasksCount, recentCompletedTasks, habitsCount, goalsCount] = await Promise.all([
       Section.countDocuments({ userId: userObjectId }),
-      Task.countDocuments({
+      Task.countDocuments({ userId: userObjectId, status: "pending" }),
+      Task.find({
         userId: userObjectId,
-        $or: [
-          { status: "pending" },
-          { status: "completed", completedAt: { $gte: startOfToday } },
-        ],
-      }),
+        status: "completed",
+        completedAt: { $gte: paddedStart },
+      })
+        .select("completedAt")
+        .lean()
+        .exec(),
       Habit.countDocuments({ userId: userObjectId, archived: false }),
       Goal.countDocuments({ userId: userObjectId, status: "in_progress" }),
     ]);
 
+    const completedTodayCount = recentCompletedTasks.filter(
+      (t) => t.completedAt && formatDateKey(new Date(t.completedAt)) === todayDate
+    ).length;
+
     return {
       sections: sectionsCount,
-      tasks: tasksCount,
+      tasks: pendingTasksCount + completedTodayCount,
       habits: habitsCount,
       goals: goalsCount,
     };

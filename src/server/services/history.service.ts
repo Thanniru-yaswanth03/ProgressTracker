@@ -7,7 +7,7 @@ import { taskService } from "@/server/services/task.service";
 import { activityService } from "@/server/services/activity.service";
 import { habitService } from "@/server/services/habit.service";
 import { goalService } from "@/server/services/goal.service";
-import { formatDateKey } from "@/server/services/streak.service";
+import { formatDateKey, getDayOfWeek, shiftDate } from "@/server/services/streak.service";
 import { ValidationError } from "@/lib/errors";
 import {
   DayHistoryDTO,
@@ -52,9 +52,8 @@ export const historyService = {
     const userObjectId = new mongoose.Types.ObjectId(userId);
     const todayStr = formatDateKey(new Date());
 
-    const [year, month, day] = dateStr.split("-").map(Number);
-    const dateObj = new Date(year, month - 1, day);
-    const dayOfWeek = dateObj.getDay();
+    const [, , day] = dateStr.split("-").map(Number);
+    const dayOfWeek = getDayOfWeek(dateStr);
     const dayLabel = DAY_NAMES[dayOfWeek];
 
     // Fetch domain entities in parallel
@@ -168,8 +167,13 @@ export const historyService = {
       monthDates.push(`${yearMonthStr}-${dayFormatted}`);
     }
 
-    const startOfMonth = new Date(`${yearMonthStr}-01T00:00:00.000Z`);
-    const endOfMonth = new Date(year, month - 1, daysInMonth, 23, 59, 59, 999);
+    // Pad MongoDB UTC query range by ±1 day so timestamps near midnight in non-UTC
+    // user timezones (e.g., 00:01–05:30 IST) are never dropped, then bucket strictly
+    // by formatDateKey() in the user's calendar timezone.
+    const firstDateStr = `${yearMonthStr}-01`;
+    const lastDateStr = `${yearMonthStr}-${String(daysInMonth).padStart(2, "0")}`;
+    const startOfMonth = new Date(`${shiftDate(firstDateStr, -1)}T00:00:00.000Z`);
+    const endOfMonth = new Date(`${shiftDate(lastDateStr, 1)}T23:59:59.999Z`);
 
     // Concurrently fetch all month data from MongoDB
     const [monthLogs, monthTasks, monthActivities, activeHabits] =
@@ -199,28 +203,32 @@ export const historyService = {
       logsByDate.set(l.date, (logsByDate.get(l.date) || 0) + 1);
     });
 
-    // Map completed tasks by date
+    // Map completed tasks by date (only within requested month)
     const tasksByDate = new Map<string, number>();
     monthTasks.forEach((t) => {
       if (t.completedAt) {
         const dKey = formatDateKey(t.completedAt);
-        tasksByDate.set(dKey, (tasksByDate.get(dKey) || 0) + 1);
+        if (dKey.startsWith(`${yearMonthStr}-`)) {
+          tasksByDate.set(dKey, (tasksByDate.get(dKey) || 0) + 1);
+        }
       }
     });
 
-    // Map activities & duration by date
+    // Map activities & duration by date (only within requested month)
     const activityCountByDate = new Map<string, number>();
     const activityMinutesByDate = new Map<string, number>();
     monthActivities.forEach((a) => {
       const dKey = formatDateKey(a.occurredAt);
-      activityCountByDate.set(
-        dKey,
-        (activityCountByDate.get(dKey) || 0) + 1
-      );
-      activityMinutesByDate.set(
-        dKey,
-        (activityMinutesByDate.get(dKey) || 0) + (a.duration || 0)
-      );
+      if (dKey.startsWith(`${yearMonthStr}-`)) {
+        activityCountByDate.set(
+          dKey,
+          (activityCountByDate.get(dKey) || 0) + 1
+        );
+        activityMinutesByDate.set(
+          dKey,
+          (activityMinutesByDate.get(dKey) || 0) + (a.duration || 0)
+        );
+      }
     });
 
     let totalFocusMinutes = 0;
@@ -230,8 +238,7 @@ export const historyService = {
 
     const days: DaySummaryDTO[] = monthDates.map((dateStr, idx) => {
       const dayNumber = idx + 1;
-      const dateObj = new Date(year, month - 1, dayNumber);
-      const dayOfWeek = dateObj.getDay();
+      const dayOfWeek = getDayOfWeek(dateStr);
       const dayLabel = DAY_NAMES[dayOfWeek];
 
       const tasksCompletedCount = tasksByDate.get(dateStr) || 0;

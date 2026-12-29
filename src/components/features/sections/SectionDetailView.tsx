@@ -83,18 +83,21 @@ export function SectionDetailView({
             <button
               type="button"
               onClick={() => setIsEditOpen(true)}
+              aria-label="Edit section"
+              title="Edit section"
               className="inline-flex items-center gap-1.5 px-3 min-h-[40px] rounded-[10px] border border-[var(--border)] bg-[var(--surface)] hover:bg-[var(--surface-sub)] text-[14px] font-medium text-[var(--foreground)] transition-colors cursor-pointer"
             >
-              <Pencil className="w-4 h-4" />
+              <Pencil className="w-4 h-4" aria-hidden="true" />
               <span className="hidden sm:inline">Edit</span>
             </button>
             <button
               type="button"
               onClick={() => setIsDeleteOpen(true)}
               aria-label="Delete section"
+              title="Delete section"
               className="inline-flex items-center gap-1.5 px-3 min-h-[40px] rounded-[10px] bg-[var(--danger-soft)] text-[var(--danger)] hover:opacity-90 text-[14px] font-semibold transition-opacity cursor-pointer"
             >
-              <Trash2 className="w-4 h-4" />
+              <Trash2 className="w-4 h-4" aria-hidden="true" />
               <span className="hidden sm:inline">Delete</span>
             </button>
           </div>

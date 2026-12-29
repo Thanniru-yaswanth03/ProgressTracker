@@ -1,9 +1,10 @@
 "use client";
 
 import * as React from "react";
-import { useRouter } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { Modal } from "@/components/ui/Modal";
 import { SectionDTO } from "@/types";
+import { broadcastDataChange } from "@/lib/crossTabSync";
 import { TaskModal } from "@/components/features/tasks/TaskModal";
 import { HabitModal } from "@/components/features/habits/HabitModal";
 import { GoalFormModal } from "@/components/features/goals/GoalFormModal";
@@ -25,16 +26,27 @@ export interface QuickAddDialogProps {
 
 export function QuickAddDialog({ isOpen, onClose, sections }: QuickAddDialogProps) {
   const router = useRouter();
+  const pathname = usePathname();
   const [activeModal, setActiveModal] = React.useState<
     "task" | "habit" | "goal" | "section" | "activity" | null
   >(null);
+
+  // PT-04: Inherit the currently viewed section on /sections/[id];
+  // outside section pages explicitly default to unassigned (null).
+  const activeSectionId = React.useMemo(() => {
+    const match = pathname?.match(/^\/sections\/([a-f0-9]{24})(?:\/|$)/i);
+    if (!match) return null;
+    const candidate = match[1];
+    return sections.some((s) => s.id === candidate) ? candidate : null;
+  }, [pathname, sections]);
 
   const openEntity = (entity: "task" | "habit" | "goal" | "section" | "activity") => {
     onClose();
     setActiveModal(entity);
   };
 
-  const handleSuccess = () => {
+  const handleSuccess = (entity: "tasks" | "habits" | "goals" | "sections" | "activities", id?: string) => {
+    broadcastDataChange(entity, "create", id);
     router.refresh();
   };
 
@@ -89,34 +101,38 @@ export function QuickAddDialog({ isOpen, onClose, sections }: QuickAddDialogProp
         isOpen={activeModal === "task"}
         onClose={() => setActiveModal(null)}
         sections={sections}
-        onSuccess={handleSuccess}
+        defaultSectionId={activeSectionId}
+        onSuccess={(saved) => handleSuccess("tasks", saved?.id)}
       />
 
       <HabitModal
         isOpen={activeModal === "habit"}
         onClose={() => setActiveModal(null)}
         sections={sections}
-        onSuccess={handleSuccess}
+        defaultSectionId={activeSectionId}
+        onSuccess={(saved) => handleSuccess("habits", saved?.id)}
       />
 
       <GoalFormModal
         isOpen={activeModal === "goal"}
         onClose={() => setActiveModal(null)}
         sections={sections}
-        onSuccess={handleSuccess}
+        defaultSectionId={activeSectionId}
+        onSuccess={(saved) => handleSuccess("goals", saved?.id)}
       />
 
       <SectionModal
         isOpen={activeModal === "section"}
         onClose={() => setActiveModal(null)}
-        onSuccess={handleSuccess}
+        onSuccess={(saved) => handleSuccess("sections", saved?.id)}
       />
 
       <ActivityModal
         isOpen={activeModal === "activity"}
         onClose={() => setActiveModal(null)}
         sections={sections}
-        onSuccess={handleSuccess}
+        defaultSectionId={activeSectionId}
+        onSuccess={(saved) => handleSuccess("activities", saved?.id)}
       />
     </>
   );

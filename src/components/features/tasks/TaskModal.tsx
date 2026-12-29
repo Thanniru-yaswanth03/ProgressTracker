@@ -48,15 +48,18 @@ export function TaskModal({
   const [isLoading, setIsLoading] = React.useState(false);
 
   const initializedForRef = React.useRef<string | null>(null);
+  const openedUpdatedAtRef = React.useRef<string | null>(null);
 
   React.useEffect(() => {
     if (!isOpen) {
       initializedForRef.current = null;
+      openedUpdatedAtRef.current = null;
       return;
     }
     const key = task ? `edit:${task.id}` : `create:${defaultSectionId || ""}`;
     if (initializedForRef.current === key) return;
     initializedForRef.current = key;
+    openedUpdatedAtRef.current = task?.updatedAt || null;
 
     if (task) {
       setTitle(task.title);
@@ -69,13 +72,14 @@ export function TaskModal({
     } else {
       setTitle("");
       setDescription("");
-      setSectionId(defaultSectionId || sections[0]?.id || "");
+      // PT-04: Never silently default to sections[0]; honor explicit defaultSectionId or unassigned.
+      setSectionId(defaultSectionId || "");
       setPriority("medium");
       setDueDate("");
     }
     setError(null);
     setFieldErrors({});
-  }, [isOpen, task, defaultSectionId, sections]);
+  }, [isOpen, task, defaultSectionId]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -93,6 +97,46 @@ export function TaskModal({
       };
 
       if (isEditing && task) {
+        // PT-06: Protect against silently overwriting edits made in another tab / extension
+        if (openedUpdatedAtRef.current) {
+          try {
+            const checkRes = await fetch(`/api/tasks/${encodeURIComponent(task.id)}`, {
+              cache: "no-store",
+            });
+            if (checkRes.status === 404) {
+              setIsLoading(false);
+              setError("This task was deleted in another tab.");
+              toast.error("Task no longer exists", "It was removed in another tab.");
+              return;
+            }
+            if (checkRes.ok) {
+              const latestJson = await checkRes.json();
+              const latest: TaskDTO | undefined = latestJson?.data;
+              if (
+                latest?.updatedAt &&
+                latest.updatedAt !== openedUpdatedAtRef.current
+              ) {
+                openedUpdatedAtRef.current = latest.updatedAt;
+                setTitle(latest.title);
+                setDescription(latest.description || "");
+                setSectionId(latest.sectionId || "");
+                setPriority(latest.priority || "medium");
+                setDueDate(
+                  latest.dueDate ? new Date(latest.dueDate).toISOString().split("T")[0] : ""
+                );
+                setIsLoading(false);
+                setError(
+                  "This task was updated in another tab. We loaded the latest version — review and click Save again."
+                );
+                toast.info("Task updated elsewhere", "Loaded the latest version before saving.");
+                return;
+              }
+            }
+          } catch {
+            // Proceed if network pre-check fails transiently
+          }
+        }
+
         const res = await updateTaskAction(task.id, payload);
         if (!res.success) {
           setIsLoading(false);

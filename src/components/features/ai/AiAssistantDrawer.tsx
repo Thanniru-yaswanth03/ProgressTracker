@@ -58,7 +58,10 @@ export function AiAssistantDrawer({
   const [lastPrompt, setLastPrompt] = React.useState<string | null>(null);
   const messagesEndRef = React.useRef<HTMLDivElement>(null);
   const inputRef = React.useRef<HTMLInputElement>(null);
+  const panelRef = React.useRef<HTMLElement>(null);
+  const launcherRef = React.useRef<HTMLElement | null>(null);
   const abortRef = React.useRef<AbortController | null>(null);
+  const [isMobileModal, setIsMobileModal] = React.useState(false);
 
   React.useEffect(() => {
     setMounted(true);
@@ -95,35 +98,93 @@ export function AiAssistantDrawer({
     }
   }, [isOpen, messages, isLoading]);
 
-  // Body scroll lock ONLY on mobile (<=760px) so desktop users can freely explore the app
+  // PT-10: Capture launcher focus on open & restore on close; trap focus & mark background inert ONLY on mobile
   React.useEffect(() => {
     if (!isOpen) return;
+    launcherRef.current = document.activeElement as HTMLElement | null;
+
     const mql = window.matchMedia("(max-width: 760px)");
+    const modifiedSiblings: HTMLElement[] = [];
+
+    const setBackgroundInert = (inertOn: boolean) => {
+      modifiedSiblings.forEach((el) => {
+        el.inert = false;
+      });
+      modifiedSiblings.length = 0;
+
+      if (!inertOn) return;
+      Array.from(document.body.children).forEach((child) => {
+        if (!(child instanceof HTMLElement)) return;
+        if (child.contains(panelRef.current)) return;
+        if (child.dataset.aiOverlay === "true") return;
+        if (!child.inert) {
+          child.inert = true;
+          modifiedSiblings.push(child);
+        }
+      });
+    };
+
     const syncLock = () => {
+      setIsMobileModal(mql.matches);
       if (mql.matches) {
         document.body.style.overflow = "hidden";
+        // Defer so portal has mounted
+        window.requestAnimationFrame(() => setBackgroundInert(true));
       } else {
         document.body.style.overflow = "";
+        setBackgroundInert(false);
       }
     };
+
     syncLock();
     mql.addEventListener("change", syncLock);
+
     return () => {
       mql.removeEventListener("change", syncLock);
       document.body.style.overflow = "";
+      setBackgroundInert(false);
+      // Restore focus to launching control when closed
+      const toRestore = launcherRef.current;
+      if (toRestore && typeof toRestore.focus === "function" && document.body.contains(toRestore)) {
+        window.setTimeout(() => toRestore.focus(), 0);
+      }
     };
   }, [isOpen]);
 
-  // Handle Escape key to close (without cancelling in-flight generation)
+  // Handle Escape dismissal + mobile modal Tab focus trap
   React.useEffect(() => {
     if (!isOpen) return;
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
-        // Let nested modals close first if one is open
         const modalOpen = document.querySelector('[role="dialog"]:not([aria-label="Progress Assistant"])');
         if (modalOpen) return;
         e.stopPropagation();
         onClose();
+        return;
+      }
+
+      if (e.key === "Tab" && window.matchMedia("(max-width: 760px)").matches && panelRef.current) {
+        const focusable = Array.from(
+          panelRef.current.querySelectorAll<HTMLElement>(
+            'button:not([disabled]), input:not([disabled]), textarea:not([disabled]), select:not([disabled]), a[href], [tabindex]:not([tabindex="-1"])'
+          )
+        ).filter((el) => el.offsetParent !== null);
+        if (focusable.length === 0) return;
+
+        const first = focusable[0];
+        const last = focusable[focusable.length - 1];
+        const active = document.activeElement as HTMLElement | null;
+
+        if (!panelRef.current.contains(active)) {
+          e.preventDefault();
+          (e.shiftKey ? last : first).focus();
+        } else if (e.shiftKey && active === first) {
+          e.preventDefault();
+          last.focus();
+        } else if (!e.shiftKey && active === last) {
+          e.preventDefault();
+          first.focus();
+        }
       }
     };
     window.addEventListener("keydown", handleKeyDown);
@@ -255,14 +316,18 @@ export function AiAssistantDrawer({
     <>
       {/* Mobile-only backdrop so desktop remains 100% interactive while AI responds */}
       <div
+        data-ai-overlay="true"
         className="hidden max-[760px]:block fixed inset-0 z-[900] bg-[#0c1f2d]/40 dark:bg-black/60 animate-enter-fade"
         onClick={onClose}
         aria-hidden="true"
       />
 
-      {/* Non-blocking docked panel on desktop, full-screen sheet on mobile */}
+      {/* Non-blocking docked panel on desktop, modal full-screen dialog on mobile */}
       <aside
-        role="complementary"
+        ref={panelRef}
+        data-ai-overlay="true"
+        role={isMobileModal ? "dialog" : "complementary"}
+        aria-modal={isMobileModal ? "true" : undefined}
         aria-label="Progress Assistant"
         className="fixed top-0 right-0 z-[910] flex flex-col gap-3.5 max-[760px]:gap-2.5 h-[100dvh] max-h-[100dvh] w-[min(100vw,410px)] max-[760px]:w-full bg-[var(--surface-elevated)] text-[var(--foreground)] border-l border-[var(--border)] max-[760px]:border-l-0 rounded-l-[18px] max-[760px]:rounded-none p-5 max-[760px]:px-4 max-[760px]:pt-[calc(10px+env(safe-area-inset-top))] max-[760px]:pb-[calc(14px+env(safe-area-inset-bottom))] shadow-[-12px_0_40px_rgba(11,29,41,0.12)] dark:shadow-[-12px_0_40px_rgba(0,0,0,0.45)] overflow-hidden animate-drawer-in"
       >
